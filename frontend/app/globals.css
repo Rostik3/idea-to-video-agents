@@ -1,0 +1,114 @@
+@import "tailwindcss";
+
+/*
+ * StoryForge: a storyboard sheet and a screening room.
+ * The interface is a production sheet (cool paper, graphite, cobalt ink); the one dark, bold element is the screen
+ * where finished clips play. Blueline (non-photo-blue pencil) marks what is waiting for the producer's decision;
+ * tally red (a camera's recording light) is reserved for live and failing states.
+ */
+:root {
+  color-scheme: light;
+  --paper: #eceee8;
+  --sheet: #f9f9f6;
+  --graphite: #1f2226;
+  --pencil: #5f646c;
+  --rule: #d2d5cc;
+  --ink: #2340b8;
+  --blueline: #dce5fa;
+  --tally: #c8361d;
+  --caution: #8a5d00;
+  --ok: #1d6b45;
+  --screen: #0c0d0f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #15171b;
+    --sheet: #1c1f24;
+    --graphite: #e7e8e3;
+    --pencil: #a0a5ad;
+    --rule: #2f333b;
+    --ink: #93a9ff;
+    --blueline: #1d2846;
+    --tally: #ff6b52;
+    --caution: #e3b54e;
+    --ok: #63c992;
+    --screen: #050506;
+  }
+}
+
+@theme inline {
+  /* Semantic names used across the app. */
+  --color-bg: var(--paper);
+  --color-panel: var(--sheet);
+  --color-fg: var(--graphite);
+  --color-muted: var(--pencil);
+  --color-line: var(--rule);
+  --color-accent: var(--ink);
+  --color-ink: var(--ink);
+  --color-blueline: var(--blueline);
+  --color-tally: var(--tally);
+  --color-caution: var(--caution);
+  --color-ok: var(--ok);
+  --color-screen: var(--screen);
+  --font-sans: var(--font-body);
+  --font-display: var(--font-heading);
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background: var(--paper);
+  color: var(--graphite);
+  font-feature-settings: "kern";
+  touch-action: manipulation;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-heading), var(--font-body), sans-serif;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+/* Base layer, so utility classes such as bg-panel still win over these defaults. */
+@layer base {
+  textarea,
+  input {
+    background: transparent;
+  }
+
+  /* Native selects keep their colours on Windows dark mode. */
+  select {
+    background-color: var(--sheet);
+    color: var(--graphite);
+  }
+}
+
+/* One visible focus style for everything you can tab to; never on mouse click. */
+:where(a, button, input, select, textarea, summary, video, [tabindex]):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+::selection {
+  background: var(--blueline);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

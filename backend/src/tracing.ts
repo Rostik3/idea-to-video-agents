@@ -1,0 +1,46 @@
+// Must be imported before anything else so instrumentations can patch modules.
+import { NodeSDK } from '@opentelemetry/sdk-node';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
+import { trace, SpanStatusCode, type Span } from '@opentelemetry/api';
+
+const sdk = new NodeSDK({
+  serviceName: 'storyforge-backend',
+  traceExporter: new OTLPTraceExporter({
+    url: `${process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? 'http://localhost:4318'}/v1/traces`,
+  }),
+  instrumentations: [
+    getNodeAutoInstrumentations({
+      '@opentelemetry/instrumentation-fs': { enabled: false },
+      '@opentelemetry/instrumentation-dns': { enabled: false },
+      '@opentelemetry/instrumentation-net': { enabled: false },
+    }),
+  ],
+});
+
+if (process.env.OTEL_SDK_DISABLED !== 'true') sdk.start();
+
+export const tracer = trace.getTracer('storyforge');
+
+/** Run fn inside an active span; records exceptions and always ends the span. */
+export async function withSpan<T>(
+  name: string,
+  attributes: Record<string, string | number | boolean>,
+  fn: (span: Span) => Promise<T>,
+): Promise<T> {
+  return tracer.startActiveSpan(name, { attributes }, async (span) => {
+    try {
+      return await fn(span);
+    } catch (err) {
+      span.recordException(err as Error);
+      span.setStatus({ code: SpanStatusCode.ERROR, message: (err as Error).message });
+      throw err;
+    } finally {
+      span.end();
+    }
+  });
+}
+
+export async function shutdownTracing() {
+  await sdk.shutdown().catch(() => undefined);
+}

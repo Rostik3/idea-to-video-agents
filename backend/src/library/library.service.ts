@@ -1,0 +1,162 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { existsSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { join, relative, resolve } from 'node:path';
+import { config } from '../config.js';
+import { DbService } from '../db/db.service.js';
+import { FfmpegService, type ClipEncoding } from '../media/ffmpeg.service.js';
+
+interface ClipRow {
+  id: number;
+  run_id: string;
+  shot_id: string;
+  attempt: number;
+  file_path: string;
+  url: string;
+  subtitle: string;
+  qc_status: string;
+  qc_score: number | null;
+  duration_sec: number;
+  width: number;
+  height: number;
+  encoding: ClipEncoding;
+  encoding_key: string;
+}
+
+const mediaRoot = () => resolve(config.media.dir);
+const urlFor = (filePath: string) => `/media/${relative(mediaRoot(), filePath).split('\\').join('/')}`;
+
+/** Fields whose values differ between two encodings, for a readable "why can't I join these" message. */
+function differences(a: ClipEncoding, b: ClipEncoding): string[] {
+  const out: string[] = [];
+  const v = (label: string, x: unknown, y: unknown) => x !== y && out.push(`${label} ${x} vs ${y}`);
+  v('size', `${a.video.width}x${a.video.height}`, `${b.video.width}x${b.video.height}`);
+  v('codec', `${a.video.codec}${a.video.profile ? ` ${a.video.profile}` : ''}`, `${b.video.codec}${b.video.profile ? ` ${b.video.profile}` : ''}`);
+  v('pixel format', a.video.pixelFormat, b.video.pixelFormat);
+  v('frame rate', `${a.video.fps} fps`, `${b.video.fps} fps`);
+  v('timebase', a.video.timebase, b.video.timebase);
+  v('audio', a.audio ? `${a.audio.codec} ${a.audio.sampleRate}Hz ${a.audio.channels}` : 'none', b.audio ? `${b.audio.codec} ${b.audio.sampleRate}Hz ${b.audio.channels}` : 'none');
+  return out;
+}
+
+/**
+ * Clip library: every generated clip from every run, and joins made from them in the UI.
+ * Joining is lossless (stream copy), so it's only allowed when all selected clips share the exact same encoding.
+ */
+@Injectable()
+export class LibraryService {
+  constructor(
+    private readonly db: DbService,
+    private readonly ffmpeg: FfmpegService,
+  ) {}
+
+  /** Called by the pipeline once QC is done: records each finished clip with its probed encoding. */
+  async registerClips(
+    runId: string,
+    shots: { shotId: string; attempts: number; path?: string; subtitle: string; status: string; qc?: { score: number } }[],
+  ) {
+    const registered = [];
+    for (const shot of shots) {
+      if (!shot.path || !existsSync(shot.path)) continue;
+      const encoding = await this.ffmpeg.probe(shot.path);
+      // Captions for watching the clip on its own (switchable in the player); joins build their own track.
+      if (shot.subtitle.trim()) {
+        const end = new Date(encoding.durationSec * 1000).toISOString().slice(11, 23);
+        await writeFile(shot.path.replace(/\.mp4$/, '.vtt'), `WEBVTT\n\n00:00:00.000 --> ${end}\n${shot.subtitle.trim()}\n`);
+      }
+      const row = await this.db.one<{ id: number }>(
+        `INSERT INTO clips (run_id, shot_id, attempt, file_path, url, subtitle, qc_status, qc_score, duration_sec, width, height, encoding, encoding_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         ON CONFLICT (run_id, shot_id, attempt) DO UPDATE SET qc_status = EXCLUDED.qc_status, qc_score = EXCLUDED.qc_score
+         RETURNING id`,
+        [
+          runId,
+          shot.shotId,
+          shot.attempts,
+          shot.path,
+          urlFor(shot.path),
+          shot.subtitle,
+          shot.status,
+          shot.qc?.score ?? null,
+          encoding.durationSec,
+          encoding.video.width,
+          encoding.video.height,
+          JSON.stringify(encoding),
+          encoding.key,
+        ],
+      );
+      registered.push({ id: row!.id, shotId: shot.shotId, ...encoding.video, audio: !!encoding.audio });
+    }
+    return registered;
+  }
+
+  listClips(runId?: string) {
+    return this.db.query(
+      `SELECT c.id, c.run_id, c.shot_id, c.attempt, c.url, c.subtitle, c.qc_status, c.qc_score::float,
+              c.duration_sec::float, c.width, c.height, c.encoding, c.created_at, r.idea, w.title AS world_title,
+              CASE WHEN c.subtitle <> '' THEN regexp_replace(c.url, '\.mp4$', '.vtt') END AS subtitles_url
+       FROM clips c JOIN runs r ON r.id = c.run_id LEFT JOIN worlds w ON w.id = r.world_id
+       WHERE ($1::uuid IS NULL OR c.run_id = $1)
+       ORDER BY c.created_at DESC, c.shot_id`,
+      [runId ?? null],
+    );
+  }
+
+  /** Can these clips (in this order) be joined losslessly? Also warns about clips QC didn't approve. */
+  async check(clipIds: number[]) {
+    const clips = await this.load(clipIds);
+    const problems: string[] = [];
+    const warnings: string[] = [];
+    if (clips.length < 2) problems.push('Select at least two clips');
+    const first = clips[0];
+    for (const c of clips) {
+      if (!existsSync(c.file_path)) problems.push(`${c.shot_id} (#${c.id}): file is missing`);
+      if (first && c.encoding_key !== first.encoding_key) {
+        problems.push(`${c.shot_id} (#${c.id}) differs from ${first.shot_id} (#${first.id}): ${differences(c.encoding, first.encoding).join(', ')}`);
+      }
+      if (c.qc_status !== 'approved') warnings.push(`${c.shot_id} (#${c.id}) did not pass QC (${c.qc_status}${c.qc_score !== null ? `, score ${c.qc_score}` : ''})`);
+    }
+    const durationSec = clips.reduce((sum, c) => sum + Number(c.duration_sec), 0);
+    return { compatible: problems.length === 0, problems, warnings, durationSec: Math.round(durationSec * 10) / 10 };
+  }
+
+  async join(clipIds: number[], title: string, subtitles: boolean) {
+    const verdict = await this.check(clipIds);
+    if (!verdict.compatible) throw new BadRequestException(verdict.problems.join('; '));
+    const clips = await this.load(clipIds);
+
+    const row = await this.db.one<{ id: number }>(
+      `INSERT INTO joins (title, clip_ids, subtitles, url, duration_sec) VALUES ($1, $2, $3, '', $4) RETURNING id`,
+      [title.trim() || `Join of ${clips.length} clips`, clipIds, subtitles, verdict.durationSec],
+    );
+    const id = row!.id;
+    try {
+      const out = await this.ffmpeg.joinLossless(
+        clips.map((c) => ({ path: c.file_path, durationSec: Number(c.duration_sec), subtitle: c.subtitle })),
+        join(mediaRoot(), 'joins', String(id), 'join.mp4'),
+        subtitles,
+      );
+      await this.db.query(`UPDATE joins SET url = $2, subtitles_url = $3 WHERE id = $1`, [id, urlFor(out.path), out.vttPath ? urlFor(out.vttPath) : null]);
+    } catch (err) {
+      await this.db.query(`DELETE FROM joins WHERE id = $1`, [id]);
+      throw err;
+    }
+    return (await this.listJoins()).find((j) => j.id === id);
+  }
+
+  listJoins() {
+    return this.db.query(
+      `SELECT id, title, clip_ids, subtitles, url, subtitles_url, duration_sec::float, created_at
+       FROM joins WHERE url <> '' ORDER BY id DESC`,
+    );
+  }
+
+  /** Clips in the requested order (the order of a join matters). */
+  private async load(clipIds: number[]) {
+    const rows = await this.db.query<ClipRow>(`SELECT * FROM clips WHERE id = ANY($1::int[])`, [clipIds]);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const missing = clipIds.filter((id) => !byId.has(id));
+    if (missing.length) throw new BadRequestException(`Unknown clip id(s): ${missing.join(', ')}`);
+    return clipIds.map((id) => byId.get(id)!);
+  }
+}

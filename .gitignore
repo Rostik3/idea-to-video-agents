@@ -1,0 +1,21 @@
+# Dependencies and build output
+node_modules
+dist
+.next
+out
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets: only .env.example (no values) is committed
+.env
+.env.*
+!.env.example
+
+# Generated media (clips, frames, portraits, joins, Higgsfield request tickets)
+media
+
+# Local tooling and OS files
+.DS_Store
+*.log
+coverage
+.claude/settings.local.json
