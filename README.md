@@ -1,4 +1,4 @@
-# StoryForge
+# imastudio
 
 Type an idea, get a short AI-generated video clip. A team of AI agents writes and checks the script, you approve it and the first frames, and only then is the video generated with [Higgsfield](https://higgsfield.ai). Every paid step waits for your approval.
 
@@ -43,7 +43,7 @@ cd backend
 npm install
 npm run migrate      # creates the tables
 npm run seed         # loads the example story world "The Lantern Keepers"
-npm run dev          # wait for "StoryForge API on http://localhost:3001"
+npm run dev          # wait for "imastudio API on http://localhost:3001"
 
 # 4. UI (http://localhost:3000), in a second terminal
 cd frontend
@@ -69,7 +69,9 @@ Typical Higgsfield costs with the default model (Seedance 2.5): a 10-second 480p
 | http://localhost:16686 | Jaeger: traces of every agent step, LLM call and video job |
 | http://localhost:7474 | Neo4j browser (`neo4j` / `storyforge`) |
 
-The passwords in `docker-compose.yml` are for local development only. Change them before deploying anywhere.
+The passwords in `docker-compose.yml` are for local development only. Change them before deploying anywhere. They still say `storyforge` because the local Docker volumes were created under the project's old name, StoryForge. They will be renamed when the local database is replaced.
+
+**Upgrading a checkout from the StoryForge name:** the containers are now named `imastudio-*`. Stop the old ones once with `docker compose -p storyforge down`. This keeps your data. Then start as usual: the new containers reuse the same `storyforge_pgdata` and `storyforge_neo4jdata` volumes.
 
 ### Good to know
 

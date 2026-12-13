@@ -32,7 +32,7 @@ export class McpController {
   }
 
   private server() {
-    const server = new McpServer({ name: 'storyforge', version: '0.1.0' });
+    const server = new McpServer({ name: 'imastudio', version: '0.1.0' });
     const world = z.string().describe('Story world id (see list_worlds)');
     server.registerTool(
       'list_worlds',

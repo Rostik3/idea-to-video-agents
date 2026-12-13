@@ -16,7 +16,7 @@ const mediaDir = resolve(config.media.dir);
 mkdirSync(mediaDir, { recursive: true });
 app.useStaticAssets(mediaDir, { prefix: '/media' });
 await app.listen(config.port);
-logger.info(`StoryForge API on http://localhost:${config.port} (MCP at /mcp, traces at http://localhost:16686)`);
+logger.info(`imastudio API on http://localhost:${config.port} (MCP at /mcp, traces at http://localhost:16686)`);
 
 /**
  * Graceful shutdown on Ctrl+C (SIGINT) and on `node --watch` / Docker stops (SIGTERM): close every module

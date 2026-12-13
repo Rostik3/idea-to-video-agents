@@ -8,7 +8,7 @@ const heading = Bricolage_Grotesque({ variable: '--font-heading', subsets: ['lat
 const body = Public_Sans({ variable: '--font-body', subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'StoryForge',
+  title: 'imastudio',
   description: 'Turn an idea into an AI-generated video clip, with your review at every paid step.',
 };
 
@@ -38,7 +38,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
         <header className="border-b border-line bg-panel">
           <nav aria-label="Main" className="mx-auto flex max-w-6xl flex-wrap items-baseline gap-x-6 gap-y-2 px-4 py-3">
             <Link href="/" className="mr-4 font-display text-lg font-bold tracking-tight">
-              StoryForge
+              imastudio
             </Link>
             {NAV.map((n) => (
               <Link key={n.href} href={n.href} className="text-sm text-muted transition-colors hover:text-fg">

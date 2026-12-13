@@ -5,7 +5,7 @@ import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentation
 import { trace, SpanStatusCode, type Span } from '@opentelemetry/api';
 
 const sdk = new NodeSDK({
-  serviceName: 'storyforge-backend',
+  serviceName: 'imastudio-backend',
   traceExporter: new OTLPTraceExporter({
     url: `${process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? 'http://localhost:4318'}/v1/traces`,
   }),
@@ -20,7 +20,7 @@ const sdk = new NodeSDK({
 
 if (process.env.OTEL_SDK_DISABLED !== 'true') sdk.start();
 
-export const tracer = trace.getTracer('storyforge');
+export const tracer = trace.getTracer('imastudio');
 
 /** Run fn inside an active span; records exceptions and always ends the span. */
 export async function withSpan<T>(

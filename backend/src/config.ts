@@ -6,6 +6,7 @@ const env = (key: string, fallback?: string): string => {
 
 export const config = {
   port: Number(env('PORT', '3001')),
+  // Legacy local defaults: they match the Docker volumes created under the old StoryForge name.
   databaseUrl: env('DATABASE_URL', 'postgres://storyforge:storyforge@localhost:5433/storyforge'),
   redisUrl: env('REDIS_URL', 'redis://localhost:6379'),
   neo4j: {

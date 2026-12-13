@@ -1,3 +1,9 @@
+# Compose project name, so it no longer depends on the folder name.
+name: imastudio
+
+# Legacy: the local Postgres and Neo4j volumes were created when the project was called
+# StoryForge, so their built-in user, password and database names stay "storyforge".
+# Rename them when the local database is replaced (see the imastudio roadmap).
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -54,6 +60,9 @@ services:
     depends_on: [backend]
 
 volumes:
+  # Reuse the volumes created under the old project name, so existing local data is kept.
   pgdata:
+    name: storyforge_pgdata
   neo4jdata:
+    name: storyforge_neo4jdata
   media:
