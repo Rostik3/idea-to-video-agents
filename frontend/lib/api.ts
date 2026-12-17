@@ -69,7 +69,7 @@ export interface Shot {
 }
 
 export interface RunDetail {
-  run: RunSummary & { error: string | null };
+  run: RunSummary & { error: string | null; updated_at: string };
   nodes: string[];
   next: string[];
   state: {

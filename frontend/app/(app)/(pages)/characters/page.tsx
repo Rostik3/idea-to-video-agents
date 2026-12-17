@@ -59,7 +59,7 @@ export default function CharactersPage() {
     <div className="space-y-4">
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold">Characters</h1>
+          <h1 className="font-display text-[44px] leading-none font-extrabold tracking-[-0.04em]">Characters</h1>
           <WorldSelect worlds={worlds} world={world} onSelect={select} />
         </div>
         <p className="text-sm text-muted">

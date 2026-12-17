@@ -8,7 +8,7 @@ Type an idea, get a short AI-generated video clip. A team of AI agents writes an
 
 ## What it does
 
-1. **Idea.** Describe a clip on the home page. A new idea starts a new story with its own world, or you can continue an existing story.
+1. **Idea.** Describe a clip on the studio's Home page. A new idea starts a new story with its own world, or you can continue an existing story.
 2. **Story world.** For a new story, an agent writes a story bible (characters with a fixed look, setting, rules, visual style) into that story's own knowledge base.
 3. **Script.** A head-writer agent directs a researcher, a screenwriter, a continuity checker and a dialogue editor until the script is consistent with the story's canon.
 4. **Your review.** You approve, edit or send back the script, and pick the model, resolution, aspect ratio, clip length and sound. You see the price before anything is paid for.
@@ -51,7 +51,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000, describe an idea and press **Start the story**.
+Open http://localhost:3000/studio, describe an idea and press **Start writing**. http://localhost:3000 is the landing page.
 
 ### Try it without paying for video
 
@@ -63,7 +63,8 @@ Typical Higgsfield costs with the default model (Seedance 2.5): a 10-second 480p
 
 | Address | What |
 |---|---|
-| http://localhost:3000 | The app |
+| http://localhost:3000 | Landing page |
+| http://localhost:3000/studio | The app |
 | http://localhost:3001/health | API health and video configuration |
 | http://localhost:3001/mcp | MCP server (connect Claude Desktop, Claude Code or MCP Inspector) |
 | http://localhost:16686 | Jaeger: traces of every agent step, LLM call and video job |

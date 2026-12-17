@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { useWorld, WorldSelect } from '@/components/world-select';
-import { Badge, Button, Card } from '@/components/ui';
+import { Badge, Button, Card, PageTitle } from '@/components/ui';
 import { KnowledgeGraph, type GraphData } from '@/components/knowledge-graph';
 
 interface SearchResult {
@@ -55,6 +55,8 @@ export default function KnowledgePage() {
   };
 
   return (
+    <>
+      <PageTitle sub="Each story world's canon: its bible, the knowledge graph and what past episodes established.">Knowledge</PageTitle>
     <div className="space-y-4">
       <WorldSelect worlds={worlds} world={world} onSelect={selectWorld} />
       <div className="grid gap-5 lg:grid-cols-3">
@@ -159,5 +161,6 @@ export default function KnowledgePage() {
         </div>
       </div>
     </div>
+    </>
   );
 }

@@ -1,68 +1,73 @@
 @import "tailwindcss";
 
 /*
- * imastudio: a storyboard sheet and a screening room.
- * The interface is a production sheet (cool paper, graphite, cobalt ink); the one dark, bold element is the screen
- * where finished clips play. Blueline (non-photo-blue pencil) marks what is waiting for the producer's decision;
- * tally red (a camera's recording light) is reserved for live and failing states.
+ * imastudio, "Volt": cool black and one electric lime. Loud on the landing page, calm in the app.
+ * Lime marks the one action that moves a run forward; amber means "waiting for you", red means failed.
  */
 :root {
-  color-scheme: light;
-  --paper: #eceee8;
-  --sheet: #f9f9f6;
-  --graphite: #1f2226;
-  --pencil: #5f646c;
-  --rule: #d2d5cc;
-  --ink: #2340b8;
-  --blueline: #dce5fa;
-  --tally: #c8361d;
-  --caution: #8a5d00;
-  --ok: #1d6b45;
-  --screen: #0c0d0f;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --paper: #15171b;
-    --sheet: #1c1f24;
-    --graphite: #e7e8e3;
-    --pencil: #a0a5ad;
-    --rule: #2f333b;
-    --ink: #93a9ff;
-    --blueline: #1d2846;
-    --tally: #ff6b52;
-    --caution: #e3b54e;
-    --ok: #63c992;
-    --screen: #050506;
-  }
+  color-scheme: dark;
+  --volt-bg: #0a0b0c;
+  --volt-surface: #141618;
+  --volt-raised: #1d2023;
+  --volt-line: #2a2e33;
+  --volt-line-strong: #3a4048;
+  --volt-text: #f3f5f4;
+  --volt-soft: #b9c0c4;
+  --volt-muted: #9ba3a8;
+  --volt-lime: #c6f432;
+  --volt-on-lime: #0a0b0c;
+  --volt-lime-wash: #1a220c;
+  --volt-lime-line: #3a4a14;
+  --volt-lime-deep: #2a3314;
+  --volt-ok: #38d9a9;
+  --volt-ok-wash: #0f3a2e;
+  --volt-warn: #ffb020;
+  --volt-warn-wash: #3d2a05;
+  --volt-bad: #ff6b85;
+  --volt-bad-soft: #ff8fa3;
+  --volt-bad-wash: #3d0f1a;
+  --volt-bad-line: #5a1e2c;
+  --volt-screen: #050606;
 }
 
 @theme inline {
-  /* Semantic names used across the app. */
-  --color-bg: var(--paper);
-  --color-panel: var(--sheet);
-  --color-fg: var(--graphite);
-  --color-muted: var(--pencil);
-  --color-line: var(--rule);
-  --color-accent: var(--ink);
-  --color-ink: var(--ink);
-  --color-blueline: var(--blueline);
-  --color-tally: var(--tally);
-  --color-caution: var(--caution);
-  --color-ok: var(--ok);
-  --color-screen: var(--screen);
-  --font-sans: var(--font-body);
-  --font-display: var(--font-heading);
+  --color-bg: var(--volt-bg);
+  --color-panel: var(--volt-surface);
+  --color-raised: var(--volt-raised);
+  --color-line: var(--volt-line);
+  --color-line-strong: var(--volt-line-strong);
+  --color-fg: var(--volt-text);
+  --color-soft: var(--volt-soft);
+  --color-muted: var(--volt-muted);
+  --color-accent: var(--volt-lime);
+  --color-ink: var(--volt-lime);
+  --color-on-accent: var(--volt-on-lime);
+  --color-lime-wash: var(--volt-lime-wash);
+  --color-lime-line: var(--volt-lime-line);
+  --color-lime-deep: var(--volt-lime-deep);
+  --color-blueline: var(--volt-lime-wash);
+  --color-ok: var(--volt-ok);
+  --color-ok-wash: var(--volt-ok-wash);
+  --color-caution: var(--volt-warn);
+  --color-caution-wash: var(--volt-warn-wash);
+  --color-tally: var(--volt-bad);
+  --color-tally-soft: var(--volt-bad-soft);
+  --color-tally-wash: var(--volt-bad-wash);
+  --color-tally-line: var(--volt-bad-line);
+  --color-screen: var(--volt-screen);
+  --font-sans: var(--font-geist), system-ui, sans-serif;
+  --font-display: var(--font-bricolage), var(--font-geist), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
 html {
   -webkit-tap-highlight-color: transparent;
+  background: var(--volt-bg);
 }
 
 body {
-  background: var(--paper);
-  color: var(--graphite);
+  background: var(--volt-bg);
+  color: var(--volt-text);
   font-feature-settings: "kern";
   touch-action: manipulation;
 }
@@ -70,7 +75,6 @@ body {
 h1,
 h2,
 h3 {
-  font-family: var(--font-heading), var(--font-body), sans-serif;
   text-wrap: balance;
 }
 
@@ -78,29 +82,106 @@ p {
   text-wrap: pretty;
 }
 
-/* Base layer, so utility classes such as bg-panel still win over these defaults. */
 @layer base {
   textarea,
   input {
     background: transparent;
   }
 
-  /* Native selects keep their colours on Windows dark mode. */
   select {
-    background-color: var(--sheet);
-    color: var(--graphite);
+    background-color: var(--volt-raised);
+    color: var(--volt-text);
+  }
+
+  summary {
+    cursor: pointer;
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
   }
 }
 
 /* One visible focus style for everything you can tab to; never on mouse click. */
 :where(a, button, input, select, textarea, summary, video, [tabindex]):focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--volt-lime);
   outline-offset: 2px;
-  border-radius: 3px;
 }
 
 ::selection {
-  background: var(--blueline);
+  background: var(--volt-lime);
+  color: var(--volt-on-lime);
+}
+
+.scroller {
+  scrollbar-color: var(--volt-line) transparent;
+  scrollbar-width: thin;
+}
+
+/* Landing motion: each element already has its finished look; these only animate the way in. */
+@keyframes volt-type {
+  from {
+    max-width: 0;
+  }
+}
+@keyframes volt-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes volt-float {
+  50% {
+    transform: translateY(-8px);
+  }
+}
+@keyframes volt-pop {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.96);
+  }
+}
+@keyframes volt-shimmer {
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes volt-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@keyframes volt-sweep {
+  from {
+    background-position: -80px 0;
+  }
+  to {
+    background-position: 80px 0;
+  }
+}
+
+.typed {
+  animation: volt-type 2.6s steps(57) 0.3s backwards;
+}
+.caret {
+  animation: volt-blink 1s steps(1) infinite;
+}
+.float {
+  animation: volt-float 5s ease-in-out infinite;
+}
+.pop {
+  animation: volt-pop 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.sk {
+  animation: volt-shimmer 1.4s ease-in-out infinite;
+}
+.live {
+  animation: volt-pulse 1.2s ease-in-out infinite;
+}
+.sweep {
+  background-image: linear-gradient(90deg, #c6f432 0, #eaffa0 50%, #c6f432 100%);
+  background-size: 80px 100%;
+  animation: volt-sweep 1.2s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

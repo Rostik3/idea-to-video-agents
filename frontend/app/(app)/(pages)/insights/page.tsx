@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { Badge, Card } from '@/components/ui';
+import { Badge, Card, PageTitle } from '@/components/ui';
 
 interface Insights {
   intents: { intent: string; runs: number; reviewed: number; unchanged_rate: number | null; avg_cost: number; automated: boolean }[];
@@ -16,6 +16,8 @@ export default function InsightsPage() {
   if (!data) return <p className="text-muted">Loading…</p>;
 
   return (
+    <>
+      <PageTitle sub="What people ask the agents for, and which kinds of request are approved automatically.">Insights</PageTitle>
     <div className="space-y-5">
       <Card title="Request intents & automation">
         <p className="mb-3 text-sm text-muted">
@@ -66,5 +68,6 @@ export default function InsightsPage() {
         </div>
       </Card>
     </div>
+    </>
   );
 }

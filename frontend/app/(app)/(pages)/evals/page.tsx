@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { Badge, Button, Card } from '@/components/ui';
+import { Badge, Button, Card, PageTitle } from '@/components/ui';
 
 interface SuiteRun {
   suite_run: string;
@@ -29,6 +29,8 @@ export default function EvalsPage() {
   };
 
   return (
+    <>
+      <PageTitle sub="Golden cases scored with deterministic checks and an LLM judge, tracked over time.">Evals</PageTitle>
     <div className="space-y-5">
       <Card
         title="Evaluation suite"
@@ -72,5 +74,6 @@ export default function EvalsPage() {
         </Card>
       ))}
     </div>
+    </>
   );
 }

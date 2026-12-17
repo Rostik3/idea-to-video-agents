@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { API, api } from '@/lib/api';
-import { Badge, Button, Card } from '@/components/ui';
+import { Badge, Button, Card, PageTitle } from '@/components/ui';
 
 interface Clip {
   id: number;
@@ -96,6 +96,8 @@ export default function ClipsPage() {
   const runs = [...new Map(clips.map((c) => [c.run_id, c.world_title ? `${c.world_title}: ${c.idea}` : c.idea])).entries()];
 
   return (
+    <>
+      <PageTitle sub="Every clip, grouped by story. Pick some, order them, and stitch them into one video.">Clips</PageTitle>
     <div className="grid gap-5 lg:grid-cols-3">
       <div className="space-y-5 lg:col-span-2">
         {runs.length === 0 && (
@@ -233,5 +235,6 @@ export default function ClipsPage() {
         </Card>
       </div>
     </div>
+    </>
   );
 }
