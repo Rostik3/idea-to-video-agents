@@ -11,7 +11,7 @@ import { HumanDecisionSchema } from '../schemas.js';
 export const humanReviewNode = (d: AgentDeps) => async (state: State): Promise<Update> => {
   const world = await d.worlds.get(worldOf(state).id).catch(() => null);
   const firstEpisodeOfNewStory = world?.source_run === state.runId;
-  if (!firstEpisodeOfNewStory && (await d.insights.shouldAutoApprove(state.intent))) {
+  if (!firstEpisodeOfNewStory && (await d.insights.shouldAutoApprove(state.runId, state.intent))) {
     return { approved: true, autoApproved: true };
   }
   const raw = interrupt({ script: state.script, continuityIssues: state.continuityIssues });

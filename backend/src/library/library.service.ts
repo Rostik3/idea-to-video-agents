@@ -6,6 +6,8 @@ import { config } from '../config.js';
 import { DbService } from '../db/db.service.js';
 import { FfmpegService, type ClipEncoding } from '../media/ffmpeg.service.js';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 interface ClipRow {
   id: number;
   run_id: string;
@@ -65,8 +67,8 @@ export class LibraryService {
         await writeFile(shot.path.replace(/\.mp4$/, '.vtt'), `WEBVTT\n\n00:00:00.000 --> ${end}\n${shot.subtitle.trim()}\n`);
       }
       const row = await this.db.one<{ id: number }>(
-        `INSERT INTO clips (run_id, shot_id, attempt, file_path, url, subtitle, qc_status, qc_score, duration_sec, width, height, encoding, encoding_key)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        `INSERT INTO clips (run_id, shot_id, attempt, file_path, url, subtitle, qc_status, qc_score, duration_sec, width, height, encoding, encoding_key, owner_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, (SELECT owner_id FROM runs WHERE id = $1))
          ON CONFLICT (run_id, shot_id, attempt) DO UPDATE SET qc_status = EXCLUDED.qc_status, qc_score = EXCLUDED.qc_score
          RETURNING id`,
         [
@@ -90,21 +92,21 @@ export class LibraryService {
     return registered;
   }
 
-  listClips(runId?: string) {
+  listClips(ownerId: string, runId?: string) {
     return this.db.query(
       `SELECT c.id, c.run_id, c.shot_id, c.attempt, c.url, c.subtitle, c.qc_status, c.qc_score::float,
               c.duration_sec::float, c.width, c.height, c.encoding, c.created_at, r.idea, w.title AS world_title,
               CASE WHEN c.subtitle <> '' THEN regexp_replace(c.url, '\.mp4$', '.vtt') END AS subtitles_url
        FROM clips c JOIN runs r ON r.id = c.run_id LEFT JOIN worlds w ON w.id = r.world_id
-       WHERE ($1::uuid IS NULL OR c.run_id = $1)
+       WHERE c.owner_id = $2 AND ($1::uuid IS NULL OR c.run_id = $1)
        ORDER BY c.created_at DESC, c.shot_id`,
-      [runId ?? null],
+      [runId && UUID.test(runId) ? runId : runId ? '00000000-0000-0000-0000-000000000000' : null, ownerId],
     );
   }
 
   /** Can these clips (in this order) be joined losslessly? Also warns about clips QC didn't approve. */
-  async check(clipIds: number[]) {
-    const clips = await this.load(clipIds);
+  async check(ownerId: string, clipIds: number[]) {
+    const clips = await this.load(ownerId, clipIds);
     const problems: string[] = [];
     const warnings: string[] = [];
     if (clips.length < 2) problems.push('Select at least two clips');
@@ -120,14 +122,14 @@ export class LibraryService {
     return { compatible: problems.length === 0, problems, warnings, durationSec: Math.round(durationSec * 10) / 10 };
   }
 
-  async join(clipIds: number[], title: string, subtitles: boolean) {
-    const verdict = await this.check(clipIds);
+  async join(ownerId: string, clipIds: number[], title: string, subtitles: boolean) {
+    const verdict = await this.check(ownerId, clipIds);
     if (!verdict.compatible) throw new BadRequestException(verdict.problems.join('; '));
-    const clips = await this.load(clipIds);
+    const clips = await this.load(ownerId, clipIds);
 
     const row = await this.db.one<{ id: number }>(
-      `INSERT INTO joins (title, clip_ids, subtitles, url, duration_sec) VALUES ($1, $2, $3, '', $4) RETURNING id`,
-      [title.trim() || `Join of ${clips.length} clips`, clipIds, subtitles, verdict.durationSec],
+      `INSERT INTO joins (title, clip_ids, subtitles, url, duration_sec, owner_id) VALUES ($1, $2, $3, '', $4, $5) RETURNING id`,
+      [title.trim() || `Join of ${clips.length} clips`, clipIds, subtitles, verdict.durationSec, ownerId],
     );
     const id = row!.id;
     try {
@@ -141,19 +143,20 @@ export class LibraryService {
       await this.db.query(`DELETE FROM joins WHERE id = $1`, [id]);
       throw err;
     }
-    return (await this.listJoins()).find((j) => j.id === id);
+    return (await this.listJoins(ownerId)).find((j) => j.id === id);
   }
 
-  listJoins() {
+  listJoins(ownerId: string) {
     return this.db.query(
       `SELECT id, title, clip_ids, subtitles, url, subtitles_url, duration_sec::float, created_at
-       FROM joins WHERE url <> '' ORDER BY id DESC`,
+       FROM joins WHERE url <> '' AND owner_id = $1 ORDER BY id DESC`,
+      [ownerId],
     );
   }
 
-  /** Clips in the requested order (the order of a join matters). */
-  private async load(clipIds: number[]) {
-    const rows = await this.db.query<ClipRow>(`SELECT * FROM clips WHERE id = ANY($1::int[])`, [clipIds]);
+  /** The user's clips in the requested order (the order of a join matters); other people's clips count as unknown. */
+  private async load(ownerId: string, clipIds: number[]) {
+    const rows = await this.db.query<ClipRow>(`SELECT * FROM clips WHERE id = ANY($1::int[]) AND owner_id = $2`, [clipIds, ownerId]);
     const byId = new Map(rows.map((r) => [r.id, r]));
     const missing = clipIds.filter((id) => !byId.has(id));
     if (missing.length) throw new BadRequestException(`Unknown clip id(s): ${missing.join(', ')}`);

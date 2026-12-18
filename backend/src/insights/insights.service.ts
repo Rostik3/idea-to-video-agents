@@ -28,26 +28,32 @@ export class InsightsService {
     await this.db.query(`UPDATE runs SET intent = $2 WHERE id = $1`, [runId, intent]);
   }
 
-  intentStats() {
+  /** Approval statistics of one user's runs: auto-approval learns from each person's own reviews. */
+  intentStats(ownerId: string) {
     return this.db.query<{ intent: string; runs: number; reviewed: number; unchanged_rate: number | null; avg_cost: number }>(
       `SELECT intent, count(*)::int AS runs,
               count(approved_unchanged)::int AS reviewed,
               avg(CASE WHEN approved_unchanged THEN 1.0 WHEN approved_unchanged = false THEN 0.0 END)::float AS unchanged_rate,
               avg(cost_usd)::float AS avg_cost
-       FROM runs WHERE intent IS NOT NULL GROUP BY intent ORDER BY runs DESC`,
+       FROM runs WHERE intent IS NOT NULL AND owner_id = $1 GROUP BY intent ORDER BY runs DESC`,
+      [ownerId],
     );
   }
 
-  async shouldAutoApprove(intent: string) {
+  async shouldAutoApprove(runId: string, intent: string) {
     if (intent === 'other') return false;
-    const stat = (await this.intentStats()).find((s) => s.intent === intent);
+    const run = await this.db.one<{ owner_id: string | null }>(`SELECT owner_id FROM runs WHERE id::text = $1`, [runId]);
+    if (!run?.owner_id) return false;
+    const stat = (await this.intentStats(run.owner_id)).find((s) => s.intent === intent);
     return !!stat && stat.reviewed >= AUTO_APPROVE_MIN_RUNS && (stat.unchanged_rate ?? 0) >= AUTO_APPROVE_MIN_RATE;
   }
 
   /** Greedy single-pass clustering of request embeddings -> recurring request patterns. */
-  async patterns() {
+  async patterns(ownerId: string) {
     const rows = await this.db.query<{ text: string; intent: string; embedding: string }>(
-      `SELECT text, intent, embedding::text FROM user_requests ORDER BY id`,
+      `SELECT q.text, q.intent, q.embedding::text FROM user_requests q JOIN runs r ON r.id::text = q.run_id::text
+       WHERE r.owner_id = $1 ORDER BY q.id`,
+      [ownerId],
     );
     const clusters: { centroid: number[]; members: { text: string; intent: string }[] }[] = [];
     for (const row of rows) {
@@ -58,7 +64,7 @@ export class InsightsService {
       if (best && best.sim >= CLUSTER_SIMILARITY) best.c.members.push(row);
       else clusters.push({ centroid: vec, members: [row] });
     }
-    const stats = await this.intentStats();
+    const stats = await this.intentStats(ownerId);
     return {
       intents: stats.map((s) => ({
         ...s,

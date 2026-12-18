@@ -1,7 +1,9 @@
 import { Controller, Get } from '@nestjs/common';
 import { config } from './config.js';
+import { Public } from './auth/auth.js';
 import { VIDEO_MODELS } from './media/video-models.js';
 
+@Public()
 @Controller('health')
 export class HealthController {
   @Get()

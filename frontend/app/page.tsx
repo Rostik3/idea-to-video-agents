@@ -34,13 +34,27 @@ const EPISODES = [
 const PORTRAITS = [1, 2, 3, 4].map((i) => `/images/mira-portrait-${i}.webp`);
 
 const FAQ = [
-  ['Why is it invite-only?', "[YOUR ANSWER — e.g. we're letting creators in gradually while the pipeline is in active development.] Request access below and tell us what you want to make."],
+  [
+    'Why is it invite-only?',
+    "Every episode runs paid video models, and the pipeline is still in active development. We're letting creators in gradually so each one gets a studio that works. Request access below and tell us what you want to make.",
+  ],
   ['Which models can I use?', 'Seedance 2.5, Kling 3.0 Pro and Hailuo 2.3. You choose per episode, along with resolution, aspect ratio, clip length and audio.'],
   [
     'How do costs work?',
     'Every step that calls a paid model shows its cost before it runs. You approve the script with a live price, and video is generated only after you approve the first frames. Soul ID costs about $0.013 for four portraits and about $2.50 once to train.',
   ],
-  ['Who owns the clips I make?', '[YOUR TERMS — ownership and usage rights of generated clips.]'],
+  [
+    'Who owns the clips I make?',
+    "You do. Your ideas, scripts, worlds and clips belong to you, and you can use them however you like, including commercially, within the terms of the video and AI providers that generate them. We don't use your stories to train models.",
+  ],
+  [
+    'Can I continue a story later?',
+    'Yes. Every story keeps its canon, characters and memory of past episodes, so the next episode picks up where the last one ended. Open the story on Home and write episode N+1.',
+  ],
+  [
+    'Can other people see my stories?',
+    'No. Your worlds, runs, characters and clips are visible only to your account.',
+  ],
 ];
 
 const MCP_CONFIG = `{
@@ -73,8 +87,8 @@ export default function Landing() {
           ))}
         </nav>
         <div className="flex items-center gap-4">
-          <Link href="/studio" className="text-sm font-medium text-soft hover:text-accent max-[820px]:hidden">
-            Open studio
+          <Link href="/signin" className="text-sm font-medium text-soft hover:text-accent">
+            Sign in
           </Link>
           <a href="#access" className="rounded-xl bg-accent px-4 py-[11px] text-sm font-bold whitespace-nowrap text-on-accent">
             Request access
@@ -548,15 +562,12 @@ export default function Landing() {
           <span className={`${display} text-lg text-fg`}>imastudio</span>
         </span>
         <nav aria-label="Footer" className="flex flex-wrap gap-6">
-          <a href="#" className="text-soft hover:text-accent">
+          <Link href="/privacy" className="text-soft hover:text-accent">
             Privacy
-          </a>
-          <a href="#" className="text-soft hover:text-accent">
+          </Link>
+          <Link href="/terms" className="text-soft hover:text-accent">
             Terms
-          </a>
-          <a href="mailto:[YOUR CONTACT EMAIL]" className="text-soft hover:text-accent">
-            Contact
-          </a>
+          </Link>
         </nav>
       </footer>
     </div>

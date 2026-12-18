@@ -22,7 +22,8 @@ Type an idea, get a short AI-generated video clip. A team of AI agents writes an
 ### Requirements
 
 - [Node.js](https://nodejs.org) 22 or newer
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Postgres, Redis, Neo4j and Jaeger run in containers)
+- A **Supabase project** (the free plan is enough): the database (Postgres with pgvector) and sign-in
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Redis, Neo4j and Jaeger run in containers)
 - An **Anthropic API key**: [console.anthropic.com](https://console.anthropic.com), API keys
 - A **Higgsfield API key** (optional for a first try): [console.higgsfield.ai](https://console.higgsfield.ai). The API is billed from its own pay-as-you-go balance, which is separate from a higgsfield.ai app subscription. Top it up in the console.
 
@@ -33,17 +34,20 @@ FFmpeg is bundled (`ffmpeg-static`); nothing else needs installing.
 ```bash
 # 1. Configuration
 cp .env.example .env
-#    then edit .env: ANTHROPIC_API_KEY, and HIGGSFIELD_API_KEY as KEY_ID:KEY_SECRET
+#    then edit .env: ANTHROPIC_API_KEY, HIGGSFIELD_API_KEY as KEY_ID:KEY_SECRET,
+#    DATABASE_URL (Supabase -> Connect -> Session pooler), SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY,
+#    SUPABASE_SECRET_KEY and ADMIN_EMAIL (your own email: the admin account)
+#    and create frontend/.env.local with NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 
-# 2. Databases
-docker compose up -d postgres redis neo4j jaeger
+# 2. Databases (Postgres is Supabase; the rest runs locally)
+docker compose up -d redis neo4j jaeger
 
 # 3. API (http://localhost:3001)
 cd backend
 npm install
 npm run migrate      # creates the tables
 npm run seed         # loads the example story world "The Lantern Keepers"
-npm run dev          # wait for "imastudio API on http://localhost:3001"
+npm run dev          # wait for "imastudio API on http://localhost:3001"; the first start creates the admin account
 
 # 4. UI (http://localhost:3000), in a second terminal
 cd frontend
@@ -51,7 +55,17 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000/studio, describe an idea and press **Start writing**. http://localhost:3000 is the landing page.
+Open http://localhost:3000/signin, enter the admin email and open the link from your inbox. Then describe an idea and press **Start writing**. http://localhost:3000 is the landing page.
+
+### Accounts
+
+Sign-up is closed. People ask for access with the form on the landing page; the admin approves them on the **Admin** page, which emails them a Supabase invite. Each account sees only its own worlds, runs, characters and clips. Everything made before accounts existed belongs to the admin.
+
+In the Supabase dashboard, once:
+
+- **Authentication -> URL Configuration**: Site URL `http://localhost:3000`, and add `http://localhost:3000/**` to Redirect URLs.
+- **Authentication -> Sign In / Providers**: turn off **Allow new users to sign up** (invites still work).
+- Supabase's built-in email sends only a few emails an hour. Before inviting real people, connect your own SMTP (Authentication -> Emails).
 
 ### Try it without paying for video
 

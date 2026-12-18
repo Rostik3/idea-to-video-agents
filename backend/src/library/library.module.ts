@@ -2,6 +2,7 @@ import { Body, Controller, Get, Module, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { MediaModule } from '../media/media.module.js';
 import { LibraryService } from './library.service.js';
+import { CurrentUser, type User } from '../auth/auth.js';
 
 const ClipIdsSchema = z.object({ clipIds: z.array(z.number().int()) });
 const JoinSchema = ClipIdsSchema.extend({ title: z.string().default(''), subtitles: z.boolean().default(false) });
@@ -11,25 +12,25 @@ class LibraryController {
   constructor(private readonly library: LibraryService) {}
 
   @Get('clips')
-  clips(@Query('runId') runId?: string) {
-    return this.library.listClips(runId);
+  clips(@CurrentUser() user: User, @Query('runId') runId?: string) {
+    return this.library.listClips(user.id, runId);
   }
 
   /** Live check while the user picks clips: compatible?, why not, and QC warnings. */
   @Post('joins/check')
-  check(@Body() body: unknown) {
-    return this.library.check(ClipIdsSchema.parse(body).clipIds);
+  check(@CurrentUser() user: User, @Body() body: unknown) {
+    return this.library.check(user.id, ClipIdsSchema.parse(body).clipIds);
   }
 
   @Post('joins')
-  join(@Body() body: unknown) {
+  join(@CurrentUser() user: User, @Body() body: unknown) {
     const { clipIds, title, subtitles } = JoinSchema.parse(body);
-    return this.library.join(clipIds, title, subtitles);
+    return this.library.join(user.id, clipIds, title, subtitles);
   }
 
   @Get('joins')
-  joins() {
-    return this.library.listJoins();
+  joins(@CurrentUser() user: User) {
+    return this.library.listJoins(user.id);
   }
 }
 

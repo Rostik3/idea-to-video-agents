@@ -1,13 +1,41 @@
 export const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
+import { accessToken, goToSignIn } from './supabase';
+
+/** Calls the API as the signed-in user; a 401 (no or expired session) sends the visitor to sign in. */
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = await accessToken();
   const res = await fetch(`${API}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }), ...init?.headers },
     cache: 'no-store',
   });
+  if (res.status === 401) goToSignIn();
   if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
   return res.json() as Promise<T>;
+}
+
+/** URL for an EventSource stream (it can't send headers, so the token goes in the query string). */
+export async function streamUrl(path: string) {
+  const token = await accessToken();
+  return `${API}${path}${path.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(token ?? '')}`;
+}
+
+export interface Me {
+  id: string;
+  email: string;
+  admin: boolean;
+  pendingRequests: number;
+}
+
+export interface AccessRequest {
+  id: string;
+  email: string;
+  name: string;
+  what: string;
+  status: 'pending' | 'approved' | 'declined';
+  created_at: string;
+  decided_at: string | null;
 }
 
 export interface World {

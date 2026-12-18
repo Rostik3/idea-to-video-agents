@@ -1,13 +1,14 @@
 import { Controller, Get, Module } from '@nestjs/common';
 import { InsightsService } from './insights.service.js';
+import { CurrentUser, type User } from '../auth/auth.js';
 
 @Controller('insights')
 class InsightsController {
   constructor(private readonly insights: InsightsService) {}
 
   @Get()
-  patterns() {
-    return this.insights.patterns();
+  patterns(@CurrentUser() user: User) {
+    return this.insights.patterns(user.id);
   }
 }
 

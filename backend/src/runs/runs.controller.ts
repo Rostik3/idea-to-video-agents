@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post, Sse, type MessageEvent } from '@nes
 import { concat, defer, filter, from, map, mergeMap, type Observable } from 'rxjs';
 import { RunsService } from './runs.service.js';
 import { RunEventsService } from '../events/run-events.service.js';
+import { CurrentUser, type User } from '../auth/auth.js';
 
 @Controller('runs')
 export class RunsController {
@@ -11,34 +12,35 @@ export class RunsController {
   ) {}
 
   @Post()
-  start(@Body() body: { idea: string; world?: string | null }) {
-    return this.runs.start(body.idea, body.world);
+  start(@CurrentUser() user: User, @Body() body: { idea: string; world?: string | null }) {
+    return this.runs.start(user.id, body.idea, body.world);
   }
 
   @Get()
-  list() {
-    return this.runs.list();
+  list(@CurrentUser() user: User) {
+    return this.runs.list(user.id);
   }
 
   @Get(':id')
-  detail(@Param('id') id: string) {
-    return this.runs.detail(id);
+  detail(@CurrentUser() user: User, @Param('id') id: string) {
+    return this.runs.detail(user.id, id);
   }
 
   /** Human-in-the-loop: approve / edit / reject the script, or approve / redo first frames. */
   @Post(':id/decision')
-  decide(@Param('id') id: string, @Body() body: unknown) {
-    return this.runs.decide(id, body);
+  decide(@CurrentUser() user: User, @Param('id') id: string, @Body() body: unknown) {
+    return this.runs.decide(user.id, id, body);
   }
 
   @Post(':id/retry')
-  retry(@Param('id') id: string) {
-    return this.runs.retry(id);
+  retry(@CurrentUser() user: User, @Param('id') id: string) {
+    return this.runs.retry(user.id, id);
   }
 
-  /** Live progress: replays history, then streams new events. */
+  /** Live progress: replays history, then streams new events. EventSource sends the token as ?access_token=. */
   @Sse(':id/events')
-  stream(@Param('id') id: string): Observable<MessageEvent> {
+  async stream(@CurrentUser() user: User, @Param('id') id: string): Promise<Observable<MessageEvent>> {
+    await this.runs.owned(id, user.id);
     const history = defer(() => from(this.events.history(id))).pipe(mergeMap((rows) => from(rows)));
     const live = this.events.live.pipe(filter((e) => e.runId === id));
     return concat(history, live).pipe(map((e) => ({ data: e })));

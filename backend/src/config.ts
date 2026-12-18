@@ -50,6 +50,16 @@ export const config = {
     /** The model's built-in audio: speech for the shot's dialogue (lip-synced by the model), ambient sound and effects. */
     audio: env('VIDEO_AUDIO', 'true') === 'true',
   },
+  /** Supabase Auth: users sign in with a magic link; the API verifies their JWT against the project's signing keys. */
+  auth: {
+    supabaseUrl: env('SUPABASE_URL', '').replace(/\/$/, ''),
+    /** sb_secret_...: server-only. Sends invites and creates the admin account. */
+    secretKey: env('SUPABASE_SECRET_KEY', ''),
+    /** The admin account: approves access requests and owns everything made before accounts existed. */
+    adminEmail: env('ADMIN_EMAIL', '').trim().toLowerCase(),
+    /** Where the web app runs; invite and sign-in links return to <APP_URL>/auth/callback. */
+    appUrl: env('APP_URL', 'http://localhost:3000').replace(/\/$/, ''),
+  },
   qc: {
     threshold: Number(env('QC_THRESHOLD', '7')),
     maxAttempts: Number(env('QC_MAX_ATTEMPTS', '2')),

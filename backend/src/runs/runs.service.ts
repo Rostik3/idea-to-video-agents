@@ -12,6 +12,8 @@ import { config } from '../config.js';
 import { defaultVideoSettings, unsupportedSettings, videoModel, type VideoSettings } from '../media/video-models.js';
 import { WorldsService } from '../worlds/worlds.service.js';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Rejects (HTTP 400) a model/shape/length combination the video model can't produce. */
 function assertVideoSettings(video: VideoSettings) {
   if (config.media.provider === 'mock') return;
@@ -48,21 +50,25 @@ export class RunsService implements OnApplicationBootstrap {
    * Starts a run. Without `worldId` the idea is a new story: the world builder creates its own world.
    * With `worldId` the episode continues that world (its characters, canon and memory).
    */
-  async start(idea: string, worldId?: string | null) {
+  async start(ownerId: string, idea: string, worldId?: string | null) {
     if (typeof idea !== 'string' || !idea.trim()) throw new BadRequestException('Describe the episode idea');
     // Fail before any LLM spend if the configured model can't produce the configured shape.
     const video = defaultVideoSettings();
     assertVideoSettings(video);
-    const world = worldId ? await this.worlds.get(worldId) : null;
-    const run = await this.db.one<{ id: string }>(`INSERT INTO runs (idea, world_id) VALUES ($1, $2) RETURNING id`, [idea, world?.id ?? null]);
+    const world = worldId ? await this.worlds.require(worldId, ownerId) : null;
+    const run = await this.db.one<{ id: string }>(`INSERT INTO runs (idea, world_id, owner_id) VALUES ($1, $2, $3) RETURNING id`, [
+      idea,
+      world?.id ?? null,
+      ownerId,
+    ]);
     const storyWorld = world && { id: world.id, title: world.title, premise: world.premise, style: world.style };
     void this.execute(run!.id, initialState(run!.id, idea, video, storyWorld));
     return { id: run!.id, world: world?.id ?? null };
   }
 
   /** Resumes a paused run. The body depends on which gate it's paused at: script review or first-frame review. */
-  async decide(runId: string, body: unknown) {
-    const run = await this.get(runId);
+  async decide(ownerId: string, runId: string, body: unknown) {
+    const run = await this.owned(runId, ownerId);
     if (run.status !== 'awaiting_approval') throw new NotFoundException('Run is not awaiting approval');
     const gate = (await this.agents.graph.getState({ configurable: { thread_id: runId } })).next[0];
 
@@ -81,8 +87,8 @@ export class RunsService implements OnApplicationBootstrap {
   }
 
   /** Manual retry of a failed run: continues from the last successful node's checkpoint. */
-  async retry(runId: string) {
-    await this.get(runId);
+  async retry(ownerId: string, runId: string) {
+    await this.owned(runId, ownerId);
     void this.execute(runId, null);
     return { ok: true };
   }
@@ -122,22 +128,25 @@ export class RunsService implements OnApplicationBootstrap {
     );
   }
 
-  list() {
+  list(ownerId: string) {
     return this.db.query(
       `SELECT r.id, r.idea, r.intent, r.status, r.current_node, r.final_video, r.cost_usd::float, r.tokens_in, r.tokens_out, r.created_at,
               r.world_id, w.title AS world_title
-       FROM runs r LEFT JOIN worlds w ON w.id = r.world_id ORDER BY r.created_at DESC LIMIT 50`,
+       FROM runs r LEFT JOIN worlds w ON w.id = r.world_id WHERE r.owner_id = $1 ORDER BY r.created_at DESC LIMIT 50`,
+      [ownerId],
     );
   }
 
-  async get(runId: string) {
-    const run = await this.db.one(`SELECT *, cost_usd::float AS cost_usd FROM runs WHERE id = $1`, [runId]);
+  /** A run of this user; someone else's run is a 404, the same as a missing one. */
+  async owned(runId: string, ownerId: string) {
+    if (!UUID.test(runId)) throw new NotFoundException();
+    const run = await this.db.one(`SELECT *, cost_usd::float AS cost_usd FROM runs WHERE id = $1 AND owner_id = $2`, [runId, ownerId]);
     if (!run) throw new NotFoundException();
     return run;
   }
 
-  async detail(runId: string) {
-    const run = await this.get(runId);
+  async detail(ownerId: string, runId: string) {
+    const run = await this.owned(runId, ownerId);
     const snapshot = await this.agents.graph.getState({ configurable: { thread_id: runId } });
     const v = snapshot.values ?? {};
     return {

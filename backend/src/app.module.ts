@@ -8,10 +8,12 @@ import { InsightsModule } from './insights/insights.module.js';
 import { RunsModule } from './runs/runs.module.js';
 import { McpModule } from './mcp/mcp.module.js';
 import { EvalsModule } from './evals/evals.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { AccessModule } from './access/access.module.js';
 import { HealthController } from './health.controller.js';
 
 @Module({
-  imports: [DbModule, LlmModule, EventsModule, KnowledgeModule, MemoryModule, InsightsModule, RunsModule, McpModule, EvalsModule],
+  imports: [DbModule, LlmModule, EventsModule, KnowledgeModule, MemoryModule, InsightsModule, RunsModule, McpModule, EvalsModule, AccessModule, AuthModule],
   controllers: [HealthController],
 })
 export class AppModule {}

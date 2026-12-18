@@ -1,6 +1,7 @@
 import { Controller, Get, Module, Query } from '@nestjs/common';
 import { MemoryService } from './memory.service.js';
 import { WorldsModule, WorldsService } from '../worlds/worlds.service.js';
+import { CurrentUser, type User } from '../auth/auth.js';
 
 @Controller('memory')
 class MemoryController {
@@ -10,8 +11,8 @@ class MemoryController {
   ) {}
 
   @Get()
-  async list(@Query('world') world: string) {
-    return this.memory.list((await this.worlds.require(world)).id);
+  async list(@CurrentUser() user: User, @Query('world') world: string) {
+    return this.memory.list((await this.worlds.require(world, user.id)).id);
   }
 }
 

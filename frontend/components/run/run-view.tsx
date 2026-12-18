@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { API, api, type RunDetail, type RunEvent } from '@/lib/api';
+import { API, api, streamUrl, type RunDetail, type RunEvent } from '@/lib/api';
 import type { Quote } from '@/lib/video';
 import { NODE_LABELS } from '@/lib/format';
 import { Button, Chip, ErrorCard, Skeleton, money } from '@/components/ui';
@@ -63,13 +63,31 @@ export default function RunView() {
 
   useEffect(() => {
     refresh();
-    const source = new EventSource(`${API}/runs/${id}/events`);
-    source.onmessage = (msg) => {
-      const event = JSON.parse(msg.data) as RunEvent;
-      setEvents((prev) => (prev.some((e) => e.id === event.id) ? prev : [...prev, event]));
-      if (event.type !== 'start') refresh();
+    // The token is checked when the stream opens; on any drop, reconnect with a fresh one (EventSource's own
+    // retry would reuse the old URL and its token, which expires after an hour).
+    let source: EventSource | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
+    const connect = async () => {
+      const url = await streamUrl(`/runs/${id}/events`);
+      if (closed) return;
+      source = new EventSource(url);
+      source.onmessage = (msg) => {
+        const event = JSON.parse(msg.data) as RunEvent;
+        setEvents((prev) => (prev.some((e) => e.id === event.id) ? prev : [...prev, event]));
+        if (event.type !== 'start') refresh();
+      };
+      source.onerror = () => {
+        source?.close();
+        if (!closed) retry = setTimeout(connect, 3000);
+      };
     };
-    return () => source.close();
+    void connect();
+    return () => {
+      closed = true;
+      clearTimeout(retry);
+      source?.close();
+    };
   }, [id, refresh]);
 
   const vs = detail?.state.videoSettings;
