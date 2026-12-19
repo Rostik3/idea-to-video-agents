@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { API, api } from '@/lib/api';
+import { API, api, type World } from '@/lib/api';
+import { useWorld, WorldSelect } from '@/components/world-select';
 import { ago } from '@/lib/format';
 import { signOut, useMe } from '@/components/auth';
 import { CopyButton } from '@/components/landing/client';
@@ -43,6 +44,7 @@ export default function SettingsPage() {
           </div>
         </section>
         <AutoApprove />
+        <QualityCheck />
         <Tokens />
       </div>
     </>
@@ -268,6 +270,132 @@ function Tokens() {
             </li>
           ))}
         </ul>
+      )}
+    </section>
+  );
+}
+
+const BARS = [5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9];
+
+/** Per story world: the QC bar, how many tries a shot gets, and the optional Soul ID face check. */
+function QualityCheck() {
+  const { worlds, world, select } = useWorld();
+  const [saved, setSaved] = useState<Record<string, World>>({});
+  const [defaults, setDefaults] = useState<{ threshold: number; maxAttempts: number } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const current = world ? (saved[world] ?? worlds.find((w) => w.id === world)) : undefined;
+
+  useEffect(() => {
+    if (!world) return;
+    api<{ qcDefaults: { threshold: number; maxAttempts: number } }>(`/worlds/${world}`)
+      .then((w) => setDefaults(w.qcDefaults))
+      .catch(() => {});
+  }, [world]);
+
+  const save = async (patch: { threshold?: number | null; maxAttempts?: number | null; soulCheck?: boolean }) => {
+    if (!world) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const w = await api<World>(`/worlds/${world}/qc`, { method: 'PATCH', body: JSON.stringify(patch) });
+      setSaved((s) => ({ ...s, [world]: w }));
+    } catch (err) {
+      setError(errorText(err, "Couldn't save. Try again."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const field = 'rounded-xl border border-line bg-bg px-3 py-2.5 text-base text-fg disabled:opacity-60';
+  return (
+    <section id="quality" aria-labelledby="quality-h" className={section}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex max-w-[600px] flex-col gap-1.5">
+          <h2 id="quality-h" className={h2}>
+            Quality check
+          </h2>
+          <p className="leading-relaxed text-soft">
+            Claude scores every shot out of 10. A shot under the bar is regenerated with a better prompt until it passes or runs out of tries;
+            then you decide whether to keep it or pay for another take. Each story world has its own settings.
+          </p>
+        </div>
+        {worlds.length > 0 && <WorldSelect worlds={worlds} world={world} onSelect={select} />}
+      </div>
+
+      {!current && worlds.length === 0 && <p className="text-sm text-muted">You have no story worlds yet. Start one from Home.</p>}
+      {current && (
+        <>
+          <div className="flex flex-wrap gap-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-sm font-semibold">Bar to pass</span>
+              <select
+                className={field}
+                disabled={saving}
+                value={current.qc_threshold == null ? '' : String(Number(current.qc_threshold))}
+                onChange={(e) => void save({ threshold: e.target.value ? Number(e.target.value) : null })}
+              >
+                <option value="">Default{defaults ? ` (${defaults.threshold}/10)` : ''}</option>
+                {BARS.map((b) => (
+                  <option key={b} value={b}>
+                    {b}/10
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-sm font-semibold">Tries per shot</span>
+              <select
+                className={field}
+                disabled={saving}
+                value={current.qc_max_attempts == null ? '' : String(current.qc_max_attempts)}
+                onChange={(e) => void save({ maxAttempts: e.target.value ? Number(e.target.value) : null })}
+              >
+                <option value="">Default{defaults ? ` (${defaults.maxAttempts})` : ''}</option>
+                <option value="1">1 · never regenerate</option>
+                <option value="2">2 · one retake</option>
+                <option value="3">3 · two retakes</option>
+                <option value="4">4 · three retakes</option>
+              </select>
+            </label>
+          </div>
+          <p className="text-sm text-muted">
+            Every retake is a full video generation of that shot, so more tries can cost more. The price before you approve a script shows the most it
+            could cost.
+          </p>
+
+          <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-line bg-bg p-4">
+            <div className="flex max-w-[560px] flex-col gap-1">
+              <strong id="soul-h">Check faces against Soul ID</strong>
+              <span className="text-sm leading-relaxed text-soft">
+                QC also compares each shot with the character&apos;s Soul ID portraits, and a shot where the face doesn&apos;t match is regenerated.
+                Works for characters with a trained Soul ID (Characters page).
+              </span>
+              <span className="text-sm leading-relaxed text-caution">
+                Episodes can cost more: every mismatch is another paid video generation of that shot. The check itself costs well under a cent per shot.
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={current.qc.soulCheck}
+              aria-labelledby="soul-h"
+              disabled={saving}
+              onClick={() => void save({ soulCheck: !current.qc.soulCheck })}
+              className={`relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:opacity-60 ${current.qc.soulCheck ? 'bg-accent' : 'bg-raised'}`}
+            >
+              <span
+                aria-hidden="true"
+                className={`absolute top-1 h-6 w-6 rounded-full transition-[left] ${current.qc.soulCheck ? 'left-7 bg-on-accent' : 'left-1 bg-soft'}`}
+              />
+            </button>
+          </div>
+        </>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-tally-soft">
+          {error}
+        </p>
       )}
     </section>
   );

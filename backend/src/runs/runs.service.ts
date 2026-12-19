@@ -7,11 +7,22 @@ import { initialState } from '../agents/state.js';
 import { NODE_ORDER } from '../agents/graph.js';
 import { HumanDecisionSchema, type HumanDecision } from '../agents/schemas.js';
 import { FrameDecisionSchema } from '../agents/nodes/frame-review.js';
+import { ShotDecisionSchema } from '../agents/nodes/shot-review.js';
 import { logger } from '../common/logger.js';
 import { config } from '../config.js';
 import { defaultVideoSettings, unsupportedSettings, videoModel, type VideoSettings } from '../media/video-models.js';
-import { WorldsService } from '../worlds/worlds.service.js';
+import { qcOf, WorldsService } from '../worlds/worlds.service.js';
 import { MediaQueueService } from '../media/media-queue.service.js';
+
+/** A malformed decision is the caller's mistake (400), not a server error. */
+function parseBody<T>(schema: { safeParse: (b: unknown) => { success: true; data: T } | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } } }, body: unknown): T {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new BadRequestException(`Invalid decision: ${issue.path.join('.') || 'body'} ${issue.message}`);
+  }
+  return parsed.data;
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -78,10 +89,14 @@ export class RunsService implements OnApplicationBootstrap {
     const gate = (await this.agents.graph.getState({ configurable: { thread_id: runId } })).next[0];
 
     if (gate === 'frame_review') {
-      void this.execute(runId, new Command({ resume: FrameDecisionSchema.parse(body) }));
+      void this.execute(runId, new Command({ resume: parseBody(FrameDecisionSchema, body) }));
       return { ok: true };
     }
-    const decision: HumanDecision = HumanDecisionSchema.parse(body);
+    if (gate === 'shot_review') {
+      void this.execute(runId, new Command({ resume: parseBody(ShotDecisionSchema, body) }));
+      return { ok: true };
+    }
+    const decision: HumanDecision = parseBody(HumanDecisionSchema, body);
     if (decision.videoSettings) assertVideoSettings(decision.videoSettings);
     await this.db.query(`UPDATE runs SET approved_unchanged = $2 WHERE id = $1`, [
       runId,
@@ -194,7 +209,12 @@ export class RunsService implements OnApplicationBootstrap {
         const pending = snapshot.tasks.flatMap((t) => t.interrupts.map((i) => i.value));
         await this.setStatus(runId, 'awaiting_approval');
         const gate = snapshot.next[0];
-        const message = gate === 'frame_review' ? 'Waiting for producer to approve first frames' : 'Waiting for producer approval';
+        const message =
+          gate === 'frame_review'
+            ? 'Waiting for producer to approve first frames'
+            : gate === 'shot_review'
+              ? 'Waiting for producer to review shots QC could not pass'
+              : 'Waiting for producer approval';
         await this.events.emit({ runId, node: gate, type: 'interrupt', message, payload: pending[0] });
         return;
       }
@@ -245,6 +265,8 @@ export class RunsService implements OnApplicationBootstrap {
     return {
       run,
       canReviewScript: ['running', 'awaiting_approval'].includes(run.status) && (await this.canReviewScript(runId)),
+      /** The quality check this run's shots go through (its world's settings). */
+      qc: qcOf(v.world?.id ? await this.worlds.get(v.world.id).catch(() => null) : null),
       nodes: NODE_ORDER,
       next: snapshot.next,
       state: {

@@ -4,6 +4,14 @@ import { defaultVideoSettings, type VideoSettings } from '../media/video-models.
 
 export type ShotStatus = 'pending' | 'generated' | 'regenerate' | 'approved' | 'needs_review' | 'failed';
 
+/** QC's optional Soul ID face check: does the character in the shot look like their reference portraits? */
+export interface IdentityCheck {
+  character: string;
+  /** 0-10 */
+  score: number;
+  passed: boolean;
+}
+
 export interface Shot {
   shotId: string;
   sceneId: string;
@@ -20,7 +28,11 @@ export interface Shot {
   status: ShotStatus;
   attempts: number;
   path?: string;
-  qc?: { score: number; promptAdherence: number; characterConsistency: number; technicalQuality: number; issues: string[] };
+  qc?: { score: number; promptAdherence: number; characterConsistency: number; technicalQuality: number; issues: string[]; identity?: IdentityCheck };
+  /** What each video generation of this shot cost (USD), in order; the first is the original, the rest are regenerations. */
+  videoCosts?: number[];
+  /** The producer kept this shot at shot review although it didn't pass QC. */
+  accepted?: boolean;
   history: { attempt: number; prompt: string; score?: number; error?: string }[];
   /** Still first frame the clip is animated from (when first frames are on). */
   frame?: ShotFrame;

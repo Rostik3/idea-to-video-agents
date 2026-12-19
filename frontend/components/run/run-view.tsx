@@ -15,7 +15,7 @@ import { FrameReview } from './frame-review';
 import { VideoQC, shotRow } from './video-qc';
 import { ClipResult } from './clip-result';
 
-type View = 'writing' | 'frames-drawing' | 'script' | 'frames' | 'video' | 'done' | 'rejected' | 'failed' | 'cancelled';
+type View = 'writing' | 'frames-drawing' | 'script' | 'frames' | 'video' | 'shots' | 'done' | 'rejected' | 'failed' | 'cancelled';
 
 const AFTER_SCRIPT = ['storyboard', 'keyframes'];
 const VIDEO_NODES = ['video', 'qc', 'library', 'memory_writer'];
@@ -26,7 +26,7 @@ function viewOf(d: RunDetail): View {
   if (run.status === 'failed') return 'failed';
   if (run.status === 'cancelled') return 'cancelled';
   if (run.status === 'completed') return 'done';
-  if (run.status === 'awaiting_approval') return next[0] === 'frame_review' ? 'frames' : 'script';
+  if (run.status === 'awaiting_approval') return next[0] === 'frame_review' ? 'frames' : next[0] === 'shot_review' ? 'shots' : 'script';
   if (VIDEO_NODES.includes(run.current_node ?? '') || state.shots?.some((s) => s.status !== 'pending' || s.path)) return 'video';
   if (AFTER_SCRIPT.includes(run.current_node ?? '')) return 'frames-drawing';
   return 'writing';
@@ -38,6 +38,7 @@ const TITLES: Record<View, string> = {
   script: 'Review the script',
   frames: 'Review the first frames',
   video: 'Making the video',
+  shots: 'Shots need you',
   done: 'Your clip',
   rejected: 'Idea not accepted',
   failed: 'Run stopped',
@@ -96,13 +97,14 @@ export default function RunView() {
 
   const vs = detail?.state.videoSettings;
   const view = detail ? viewOf(detail) : null;
-  const needsQuote = view === 'video' || view === 'failed';
+  const needsQuote = view === 'video' || view === 'shots' || view === 'failed';
+  const maxAttempts = detail?.qc.maxAttempts;
   useEffect(() => {
     if (!vs || !needsQuote) return;
-    api<Quote>('/video/quote', { method: 'POST', body: JSON.stringify(vs) })
+    api<Quote>('/video/quote', { method: 'POST', body: JSON.stringify({ ...vs, maxAttempts }) })
       .then(setQuote)
       .catch(() => {});
-  }, [vs, needsQuote]);
+  }, [vs, needsQuote, maxAttempts]);
 
   if (!detail || !view) {
     return (
@@ -313,12 +315,23 @@ export default function RunView() {
           </section>
         )}
 
-        {view === 'script' && state.script && <ScriptReview runId={id} script={state.script} issues={state.continuityIssues ?? []} onDone={refresh} />}
+        {view === 'script' && state.script && <ScriptReview runId={id} script={state.script} issues={state.continuityIssues ?? []} maxAttempts={detail.qc.maxAttempts} onDone={refresh} />}
 
         {view === 'frames' && state.shots && vs && <FrameReview runId={id} shots={state.shots} script={state.script} videoSettings={vs} onDone={refresh} />}
 
-        {view === 'video' && state.shots && (
-          <VideoQC runId={id} shots={state.shots} script={state.script} events={allEvents} videoSettings={vs} videoUsd={quote?.usd} />
+        {(view === 'video' || view === 'shots') && state.shots && (
+          <VideoQC
+            runId={id}
+            shots={state.shots}
+            script={state.script}
+            events={allEvents}
+            videoSettings={vs}
+            videoUsd={quote?.usd}
+            qc={detail.qc}
+            review={view === 'shots'}
+            worldId={state.world?.id}
+            onDone={refresh}
+          />
         )}
 
         {view === 'done' && (

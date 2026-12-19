@@ -111,6 +111,11 @@ export const QcSchema = z.object({
   refinedPrompt: z.string().describe('An improved generation prompt that fixes the issues (or the same prompt if none)'),
 });
 
+/** QC with the optional Soul ID face check (Settings, per world). */
+export const QcWithIdentitySchema = QcSchema.extend({
+  identityMatch: z.number().describe('0-10: is the character recognisably the same person as in the reference portraits'),
+});
+
 export const MemoryExtractionSchema = ExtractionSchema.extend({
   facts: z.array(z.string()).describe('New canon facts this episode establishes, one sentence each'),
 });

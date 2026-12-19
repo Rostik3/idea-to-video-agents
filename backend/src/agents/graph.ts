@@ -11,6 +11,7 @@ import { humanReviewNode } from './nodes/human-review.js';
 import { storyboardNode } from './nodes/storyboard.js';
 import { videoNode } from './nodes/video.js';
 import { qcNode } from './nodes/qc.js';
+import { awaitingReview, shotReviewNode } from './nodes/shot-review.js';
 import { libraryNode } from './nodes/library.js';
 import { keyframesNode } from './nodes/keyframes.js';
 import { frameReviewNode } from './nodes/frame-review.js';
@@ -81,6 +82,7 @@ export function buildEpisodeGraph(d: AgentDeps, checkpointer?: BaseCheckpointSav
     .addNode('frame_review', node(d, 'frame_review', frameReviewNode(d)))
     .addNode('video', node(d, 'video', videoNode(d)))
     .addNode('qc', node(d, 'qc', qcNode(d)))
+    .addNode('shot_review', node(d, 'shot_review', shotReviewNode(d)))
     .addNode('library', node(d, 'library', libraryNode(d)))
     .addNode('memory_writer', node(d, 'memory_writer', memoryWriterNode(d)))
     .addEdge(START, 'guardrail')
@@ -99,8 +101,13 @@ export function buildEpisodeGraph(d: AgentDeps, checkpointer?: BaseCheckpointSav
       'video',
     ])
     .addEdge('video', 'qc')
-    // QC loop: regenerate shots that failed quality checks.
-    .addConditionalEdges('qc', (s) => (s.shots.some((x) => x.status === 'regenerate') ? 'video' : 'library'), ['video', 'library'])
+    // QC loop: regenerate shots that failed quality checks; shots out of tries wait for the producer.
+    .addConditionalEdges('qc', (s) => (s.shots.some((x) => x.status === 'regenerate') ? 'video' : s.shots.some(awaitingReview) ? 'shot_review' : 'library'), [
+      'video',
+      'shot_review',
+      'library',
+    ])
+    .addConditionalEdges('shot_review', (s) => (s.shots.some((x) => x.status === 'regenerate') ? 'video' : 'library'), ['video', 'library'])
     // No automatic montage: clips go to the library and are joined in the UI.
     .addEdge('library', 'memory_writer')
     .addEdge('memory_writer', END)
@@ -108,7 +115,7 @@ export function buildEpisodeGraph(d: AgentDeps, checkpointer?: BaseCheckpointSav
 }
 
 export type EpisodeGraph = ReturnType<typeof buildEpisodeGraph>;
-export const NODE_ORDER = ['guardrail', 'world_builder', 'planner', 'writers_room', 'human_review', 'storyboard', 'keyframes', 'frame_review', 'video', 'qc', 'library', 'memory_writer'];
+export const NODE_ORDER = ['guardrail', 'world_builder', 'planner', 'writers_room', 'human_review', 'storyboard', 'keyframes', 'frame_review', 'video', 'qc', 'shot_review', 'library', 'memory_writer'];
 
 /** Script-only pipeline used by evals: same node functions, no checkpointer, no media. */
 export async function runScriptPipeline(d: AgentDeps, state: State): Promise<State> {

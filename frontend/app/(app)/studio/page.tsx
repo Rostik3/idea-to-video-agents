@@ -24,8 +24,12 @@ const STATUS_STEP: Record<string, string> = { completed: 'In library', rejected:
 
 /** A paused run stops after the node before its gate, so keyframes means the frame review is waiting. */
 const atFrameGate = (r: RunSummary) => r.current_node === 'keyframes' || r.current_node === 'frame_review';
+const atShotGate = (r: RunSummary) => r.current_node === 'qc' || r.current_node === 'shot_review';
+const gateOf = (r: RunSummary) => (atFrameGate(r) ? 'frames' : atShotGate(r) ? 'shots' : 'script');
 const stepOf = (r: RunSummary) =>
-  r.status === 'awaiting_approval' ? (atFrameGate(r) ? 'Frame review' : 'Script review') : (STATUS_STEP[r.status] ?? NODE_LABELS[r.current_node ?? ''] ?? '—');
+  r.status === 'awaiting_approval'
+    ? { frames: 'Frame review', shots: 'Shot review', script: 'Script review' }[gateOf(r)]
+    : (STATUS_STEP[r.status] ?? NODE_LABELS[r.current_node ?? ''] ?? '—');
 
 export default function Home() {
   const router = useRouter();
@@ -424,14 +428,14 @@ export default function Home() {
 function RunAction({ run, onResume, onEdit }: { run: RunSummary; onResume: (id: string) => void; onEdit: (r: RunSummary) => void }) {
   const link = 'text-[13px] text-fg hover:text-accent';
   if (run.status === 'awaiting_approval') {
-    const gate = atFrameGate(run) ? 'Review frames' : 'Review script';
+    const gate = { frames: 'Review frames', shots: 'Review shots', script: 'Review script' }[gateOf(run)];
     return (
       <Link href={`/runs/${run.id}`} className="rounded-[9px] bg-accent px-3 py-[7px] text-[13px] font-bold text-on-accent hover:brightness-110">
         {gate}
       </Link>
     );
   }
-  if (run.status === 'failed')
+  if (run.status === 'failed' || run.status === 'cancelled')
     return (
       <button type="button" onClick={() => onResume(run.id)} className={link}>
         Resume

@@ -38,6 +38,14 @@ export interface AccessRequest {
   decided_at: string | null;
 }
 
+export interface QcSettings {
+  /** Average score out of 10 a shot needs. */
+  threshold: number;
+  /** Generations per shot, the first included, before the producer decides. */
+  maxAttempts: number;
+  soulCheck: boolean;
+}
+
 export interface World {
   id: string;
   title: string;
@@ -45,6 +53,10 @@ export interface World {
   style: string;
   episodes: number;
   created_at: string;
+  qc: QcSettings;
+  /** Raw per-world values; null = the server default. */
+  qc_threshold: string | null;
+  qc_max_attempts: number | null;
 }
 
 export interface RunSummary {
@@ -91,7 +103,19 @@ export interface Shot {
   status: string;
   attempts: number;
   path?: string;
-  qc?: { score: number; promptAdherence: number; characterConsistency: number; technicalQuality: number; issues: string[] };
+  qc?: {
+    score: number;
+    promptAdherence: number;
+    characterConsistency: number;
+    technicalQuality: number;
+    issues: string[];
+    /** Soul ID face check (when on for the world). */
+    identity?: { character: string; score: number; passed: boolean };
+  };
+  /** Cost of each video generation of this shot; [0] is the original, the rest are regenerations. */
+  videoCosts?: number[];
+  /** Kept by the producer at shot review although QC didn't pass it. */
+  accepted?: boolean;
   history: { attempt: number; prompt: string; score?: number; error?: string }[];
   frame?: { attempt: number; status: 'ready' | 'approved' | 'regenerate' | 'failed'; url?: string; note?: string; character?: string; error?: string };
 }
@@ -100,6 +124,8 @@ export interface RunDetail {
   run: RunSummary & { error: string | null; updated_at: string };
   /** Insights approved the script and video hasn't started: "Pause and review" can reopen it. */
   canReviewScript: boolean;
+  /** The quality check of this run's world. */
+  qc: QcSettings;
   nodes: string[];
   next: string[];
   state: {

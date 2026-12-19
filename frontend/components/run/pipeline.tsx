@@ -1,8 +1,8 @@
 import type { RunEvent } from '@/lib/api';
 import { NODE_LABELS } from '@/lib/format';
 
-/** The two steps that wait for the producer. */
-export const GATES = ['human_review', 'frame_review'];
+/** The steps that wait for the producer (shot review only when QC runs out of tries). */
+export const GATES = ['human_review', 'frame_review', 'shot_review'];
 
 export type NodeState = 'idle' | 'running' | 'done' | 'retry' | 'error' | 'waiting';
 
@@ -37,9 +37,9 @@ const SAY: Record<NodeState, string> = {
   error: 'failed',
 };
 
-/** One bar per step. The memory step runs after the clip is saved and isn't shown. */
+/** One bar per step. The memory step runs after the clip is saved and isn't shown; shot review only once a run reaches it. */
 export function Pipeline({ nodes, events, failedAt }: { nodes: string[]; events: RunEvent[]; failedAt?: string | null }) {
-  const steps = nodes.filter((n) => n !== 'memory_writer');
+  const steps = nodes.filter((n) => n !== 'memory_writer' && (n !== 'shot_review' || events.some((e) => e.node === 'shot_review')));
   const states = steps.map((n) => (n === failedAt ? 'error' : nodeState(n, events)));
   const current = states.findIndex((s) => s === 'running' || s === 'waiting' || s === 'error' || s === 'retry');
   const summary =
@@ -50,7 +50,11 @@ export function Pipeline({ nodes, events, failedAt }: { nodes: string[]; events:
       : `Pipeline: step ${current + 1} of ${steps.length}, ${NODE_LABELS[steps[current]]}, ${SAY[states[current]]}`;
 
   return (
-    <ol aria-label={summary} className="grid grid-cols-11 gap-1 py-3.5 max-md:grid-cols-6">
+    <ol
+      aria-label={summary}
+      className="grid gap-1 py-3.5 max-md:!grid-cols-6"
+      style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}
+    >
       {steps.map((n, i) => {
         const st = states[i];
         return (

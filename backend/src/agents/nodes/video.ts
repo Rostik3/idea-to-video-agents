@@ -33,7 +33,7 @@ export const videoNode = (d: AgentDeps) => async (state: State): Promise<Update>
     if (!r) return s;
     const attempts = s.attempts + 1;
     return r.ok
-      ? { ...s, attempts, status: 'generated' as const, path: r.path }
+      ? { ...s, attempts, status: 'generated' as const, path: r.path, videoCosts: [...(s.videoCosts ?? []), r.costUsd] }
       : { ...s, attempts, status: 'failed' as const, history: [...s.history, { attempt: attempts, prompt: s.prompt, error: r.error }] };
   });
   return { shots };

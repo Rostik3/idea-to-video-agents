@@ -1,4 +1,6 @@
-import { BadRequestException, Controller, Get, Injectable, Module, NotFoundException, Param } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, Param, Patch } from '@nestjs/common';
+import { z } from 'zod';
+import { config } from '../config.js';
 import { DbService } from '../db/db.service.js';
 import { CurrentUser, type User } from '../auth/auth.js';
 
@@ -13,8 +15,36 @@ export interface World {
   style: string;
   source_run: string | null;
   owner_id: string | null;
+  /** NULL = the server default. */
+  qc_threshold: string | null;
+  qc_max_attempts: number | null;
+  soul_check: boolean;
   created_at: string;
 }
+
+/** The quality check a world's shots go through. */
+export interface QcSettings {
+  /** Average score (0-10) a shot needs to pass. */
+  threshold: number;
+  /** Generations per shot, the first included, before the shot goes to the producer. */
+  maxAttempts: number;
+  /** Compare each shot with its character's Soul ID portraits. */
+  soulCheck: boolean;
+}
+
+export const qcDefaults = () => ({ threshold: config.qc.threshold, maxAttempts: config.qc.maxAttempts });
+
+export const qcOf = (w: Pick<World, 'qc_threshold' | 'qc_max_attempts' | 'soul_check'> | null | undefined): QcSettings => ({
+  threshold: w?.qc_threshold != null ? Number(w.qc_threshold) : config.qc.threshold,
+  maxAttempts: w?.qc_max_attempts ?? config.qc.maxAttempts,
+  soulCheck: !!w?.soul_check,
+});
+
+const QcSettingsSchema = z.object({
+  threshold: z.number().min(1).max(10).multipleOf(0.5).nullable().optional(),
+  maxAttempts: z.number().int().min(1).max(4).nullable().optional(),
+  soulCheck: z.boolean().optional(),
+});
 
 const slugify = (s: string) =>
   s
@@ -33,12 +63,13 @@ export class WorldsService {
   constructor(private readonly db: DbService) {}
 
   /** The user's own worlds. */
-  list(ownerId: string) {
-    return this.db.query<World & { episodes: number }>(
+  async list(ownerId: string) {
+    const rows = await this.db.query<World & { episodes: number }>(
       `SELECT w.*, count(r.id)::int AS episodes FROM worlds w LEFT JOIN runs r ON r.world_id = w.id
        WHERE w.owner_id = $1 GROUP BY w.id ORDER BY w.created_at DESC`,
       [ownerId],
     );
+    return rows.map((w) => ({ ...w, qc: qcOf(w) }));
   }
 
   /** Internal lookup (agents, evals): no ownership check. API callers go through `require`. */
@@ -57,6 +88,23 @@ export class WorldsService {
     const world = await this.db.one<World>(`SELECT * FROM worlds WHERE id = $1 AND owner_id = $2`, [id, ownerId]);
     if (!world) throw new NotFoundException(`No story world "${id}"`);
     return world;
+  }
+
+  /** Changes a world's quality check; null resets a value to the server default. */
+  async updateQc(id: string, ownerId: string, body: unknown) {
+    await this.require(id, ownerId);
+    const parsed = QcSettingsSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Bar: 1-10 in steps of 0.5. Tries: 1-4.');
+    const q = parsed.data;
+    const row = await this.db.one<World>(
+      `UPDATE worlds SET
+         qc_threshold = CASE WHEN $2 THEN $3::numeric ELSE qc_threshold END,
+         qc_max_attempts = CASE WHEN $4 THEN $5::int ELSE qc_max_attempts END,
+         soul_check = COALESCE($6, soul_check)
+       WHERE id = $1 RETURNING *`,
+      [id, q.threshold !== undefined, q.threshold ?? null, q.maxAttempts !== undefined, q.maxAttempts ?? null, q.soulCheck ?? null],
+    );
+    return { ...row!, qc: qcOf(row) };
   }
 
   /** Records which world a run belongs to (shown in the runs list; eval runs have no row, so this is a no-op for them). */
@@ -93,8 +141,15 @@ export class WorldsController {
   }
 
   @Get(':id')
-  get(@CurrentUser() user: User, @Param('id') id: string) {
-    return this.worlds.require(id, user.id);
+  async get(@CurrentUser() user: User, @Param('id') id: string) {
+    const world = await this.worlds.require(id, user.id);
+    return { ...world, qc: qcOf(world), qcDefaults: qcDefaults() };
+  }
+
+  /** Quality check for this world's shots: bar, tries, and the optional Soul ID face check. */
+  @Patch(':id/qc')
+  updateQc(@CurrentUser() user: User, @Param('id') id: string, @Body() body: unknown) {
+    return this.worlds.updateQc(id, user.id, body);
   }
 }
 

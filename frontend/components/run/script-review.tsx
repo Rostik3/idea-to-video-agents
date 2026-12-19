@@ -10,14 +10,27 @@ const MAX_LINE = 220;
 type Issue = { sceneId: string; problem: string; suggestedFix?: string };
 
 /** Gate 1: read the scenes, fix lines in place, pick the video settings with a live price, then approve or send back. */
-export function ScriptReview({ runId, script, issues, onDone }: { runId: string; script: Script; issues: Issue[]; onDone: () => void }) {
+export function ScriptReview({
+  runId,
+  script,
+  issues,
+  maxAttempts,
+  onDone,
+}: {
+  runId: string;
+  script: Script;
+  issues: Issue[];
+  /** The world's QC tries, for the "if QC regenerates" bound. */
+  maxAttempts?: number;
+  onDone: () => void;
+}) {
   const [draft, setDraft] = useState<Script>(script);
   const [editing, setEditing] = useState<{ scene: number; line: number; text: string } | null>(null);
   const [sendBack, setSendBack] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const video = useVideoSettings();
+  const video = useVideoSettings(maxAttempts);
   const changed = JSON.stringify(draft) !== JSON.stringify(script);
 
   const send = async (body: object) => {

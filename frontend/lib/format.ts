@@ -36,6 +36,7 @@ export const NODE_LABELS: Record<string, string> = {
   frame_review: 'Frame review',
   video: 'Video',
   qc: 'QC',
+  shot_review: 'Shot review',
   library: 'Library',
   memory_writer: 'Memory',
   run: 'Run',

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { mkdir, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -35,6 +36,8 @@ interface Row {
 export interface CharacterReference {
   name: string;
   referenceId: string;
+  /** Local reference portraits (what the Soul ID was trained on), for QC's optional face check. */
+  portraits: string[];
 }
 
 const PALETTE = ['0x5f1e2e', '0x1e3a5f', '0x1e5f3a', '0x4a1e5f'];
@@ -137,7 +140,8 @@ export class CharactersService {
     for (const r of await this.rows(world)) {
       if (r.status !== 'ready' || !r.reference_id) continue;
       if (!isMock() && r.reference_id.startsWith('mock-')) continue; // trained in mock mode - not a real Soul ID
-      for (const key of [r.name, ...r.aliases]) refs.set(key.toLowerCase(), { name: r.name, referenceId: r.reference_id });
+      const portraits = (r.portraits ?? []).map((p) => p.path).filter((p) => p && existsSync(p));
+      for (const key of [r.name, ...r.aliases]) refs.set(key.toLowerCase(), { name: r.name, referenceId: r.reference_id, portraits });
     }
     return refs;
   }

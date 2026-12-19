@@ -78,7 +78,7 @@ export function fitToModel(settings: VideoSettings, next: ModelOption): VideoSet
 /**
  * Video settings with a live price. `valid` is false while the combination is unsupported or still being priced.
  */
-export function useVideoSettings() {
+export function useVideoSettings(maxAttempts?: number) {
   const [models, setModels] = useState<ModelOption[]>([]);
   const [settings, setSettings] = useState<VideoSettings | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -102,12 +102,12 @@ export function useVideoSettings() {
     if (!settings) return;
     setPricing(true);
     const timer = setTimeout(() => {
-      api<Quote>('/video/quote', { method: 'POST', body: JSON.stringify(settings) })
+      api<Quote>('/video/quote', { method: 'POST', body: JSON.stringify({ ...settings, maxAttempts }) })
         .then(setQuote)
         .finally(() => setPricing(false));
     }, 300);
     return () => clearTimeout(timer);
-  }, [settings]);
+  }, [settings, maxAttempts]);
 
   const update = useCallback((patch: Partial<VideoSettings>) => setSettings((s) => (s ? { ...s, ...patch } : s)), []);
   const selectModel = useCallback(
