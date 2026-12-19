@@ -27,6 +27,11 @@ interface ClipRow {
 
 const mediaRoot = () => resolve(config.media.dir);
 const urlFor = (filePath: string) => `/media/${relative(mediaRoot(), filePath).split('\\').join('/')}`;
+/**
+ * A clip's file, found from its URL (relative to the media folder) rather than the stored absolute path,
+ * which goes stale when the project folder moves.
+ */
+const fileOf = (c: Pick<ClipRow, 'url' | 'file_path'>) => (c.url.startsWith('/media/') ? join(mediaRoot(), decodeURIComponent(c.url.slice(7))) : c.file_path);
 
 /** Fields whose values differ between two encodings, for a readable "why can't I join these" message. */
 function differences(a: ClipEncoding, b: ClipEncoding): string[] {
@@ -112,7 +117,7 @@ export class LibraryService {
     if (clips.length < 2) problems.push('Select at least two clips');
     const first = clips[0];
     for (const c of clips) {
-      if (!existsSync(c.file_path)) problems.push(`${c.shot_id} (#${c.id}): file is missing`);
+      if (!existsSync(fileOf(c))) problems.push(`${c.shot_id} (#${c.id}): file is missing`);
       if (first && c.encoding_key !== first.encoding_key) {
         problems.push(`${c.shot_id} (#${c.id}) differs from ${first.shot_id} (#${first.id}): ${differences(c.encoding, first.encoding).join(', ')}`);
       }
@@ -134,7 +139,7 @@ export class LibraryService {
     const id = row!.id;
     try {
       const out = await this.ffmpeg.joinLossless(
-        clips.map((c) => ({ path: c.file_path, durationSec: Number(c.duration_sec), subtitle: c.subtitle })),
+        clips.map((c) => ({ path: fileOf(c), durationSec: Number(c.duration_sec), subtitle: c.subtitle })),
         join(mediaRoot(), 'joins', String(id), 'join.mp4'),
         subtitles,
       );

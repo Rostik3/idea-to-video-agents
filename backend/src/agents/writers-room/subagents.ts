@@ -1,5 +1,5 @@
 import type { AgentDeps } from '../deps.js';
-import { ContinuitySchema, ScriptSchema, type ContinuityIssue, type Plan, type Script } from '../schemas.js';
+import { ContinuitySchema, ScriptSchema, WriterScriptSchema, type ContinuityIssue, type Plan, type Script } from '../schemas.js';
 import { asData, DATA_RULE } from '../guardrails.js';
 import { kbTools } from '../tools/kb-tools.js';
 import { storyBudget } from '../audio.js';
@@ -44,6 +44,7 @@ export async function writerAgent(d: AgentDeps, ctx: RoomContext, instructions: 
       'You are the screenwriter in a writers room for a short animated series. Write the script for the planned scenes: ' +
       `vivid visual action and short, characterful dialogue. It becomes ONE video clip of exactly ${ctx.durationSec} seconds, so all ` +
       `dialogue together must be at most ${storyBudget(ctx.durationSec).words} words (spoken at ~2.5 words per second); fewer is fine. ` +
+      `Give every scene its length in whole seconds; together they add up to exactly ${ctx.durationSec} seconds, and a scene with dialogue lasts long enough to speak it. ` +
       'Stay faithful to canon in the research notes and follow the head writer instructions exactly. ' +
       DATA_RULE,
     content: [
@@ -52,7 +53,7 @@ export async function writerAgent(d: AgentDeps, ctx: RoomContext, instructions: 
       ...(ctx.draft ? [asData('script', ctx.draft), 'Revise the script above.'] : []),
       `Head writer instructions: ${instructions}`,
     ].join('\n\n'),
-    schema: ScriptSchema,
+    schema: WriterScriptSchema,
   });
 }
 

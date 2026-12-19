@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Param, Post, Sse, type MessageEvent } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Sse, type MessageEvent } from '@nestjs/common';
 import { concat, defer, filter, from, map, mergeMap, type Observable } from 'rxjs';
 import { RunsService } from './runs.service.js';
+import { ExportService, parseExport } from './export.service.js';
 import { RunEventsService } from '../events/run-events.service.js';
 import { CurrentUser, type User } from '../auth/auth.js';
 
@@ -9,6 +10,7 @@ export class RunsController {
   constructor(
     private readonly runs: RunsService,
     private readonly events: RunEventsService,
+    private readonly exporter: ExportService,
   ) {}
 
   @Post()
@@ -16,9 +18,10 @@ export class RunsController {
     return this.runs.start(user.id, body.idea, body.world);
   }
 
+  /** `?world=` keeps one story's runs; `?limit=` up to 500 (default 50). */
   @Get()
-  list(@CurrentUser() user: User) {
-    return this.runs.list(user.id);
+  list(@CurrentUser() user: User, @Query('world') world?: string, @Query('limit') limit?: string) {
+    return this.runs.list(user.id, { world, limit: Number(limit) || undefined });
   }
 
   @Get(':id')
@@ -47,6 +50,14 @@ export class RunsController {
   @Post(':id/review-script')
   reviewScript(@CurrentUser() user: User, @Param('id') id: string) {
     return this.runs.reviewScript(user.id, id);
+  }
+
+  /** The finished episode as one file: resolution, and subtitles as a track, burned in, or both. */
+  @Post(':id/export')
+  async export(@CurrentUser() user: User, @Param('id') id: string, @Body() body: unknown) {
+    const options = parseExport(body);
+    await this.runs.owned(id, user.id);
+    return this.exporter.export(user.id, id, options);
   }
 
   /** Live progress: replays history, then streams new events. EventSource sends the token as ?access_token=. */

@@ -44,3 +44,35 @@ export const NODE_LABELS: Record<string, string> = {
 
 /** CSS aspect-ratio for a "9:16" setting. */
 export const aspect = (ratio?: string) => (ratio ?? '9:16').replace(':', ' / ');
+
+/** "EP 04"; null when the run has no world yet. */
+export const epLabel = (episode: number | null | undefined) => (episode ? `EP ${two(episode)}` : null);
+
+/** "EP 04 · Tide clock", "EP 05 · untitled". */
+export const episodeLine = (r: { episode: number | null; title: string | null }) =>
+  [epLabel(r.episode), r.title ?? 'untitled'].filter(Boolean).join(' · ');
+
+/**
+ * Where each scene sits in a clip of `total` seconds: the screenwriter's lengths scaled to the clip, or for older
+ * scripts an estimate from the dialogue (2.5 words a second, plus 2 s of action). Whole seconds adding up to `total`.
+ * Same as sceneTimes in backend/src/agents/audio.ts.
+ */
+export function sceneTimes(scenes: { durationSec?: number; dialogue: { line: string }[] }[], total: number) {
+  if (!scenes.length) return [];
+  const weights = scenes.map((s) =>
+    s.durationSec && s.durationSec > 0 ? s.durationSec : 2 + s.dialogue.reduce((n, d) => n + d.line.split(/\s+/).filter(Boolean).length, 0) / 2.5,
+  );
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const exact = weights.map((w) => (w / sum) * total);
+  const whole = exact.map((x) => Math.max(1, Math.floor(x)));
+  let left = Math.round(total) - whole.reduce((a, b) => a + b, 0);
+  const order = exact.map((x, i) => [x - Math.floor(x), i] as const).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; left > 0; k = (k + 1) % order.length, left--) whole[order[k][1]]++;
+  for (let i = whole.length - 1; left < 0 && i >= 0; i--) if (whole[i] > 1) (whole[i]--, left++);
+  let t = 0;
+  return whole.map((d) => {
+    const at = t;
+    t += d;
+    return { start: at, durationSec: d };
+  });
+}

@@ -184,9 +184,9 @@ export default function RunView() {
   );
 
   const crumbs = [
-    state.world ? { label: state.world.title, href: `/knowledge?world=${state.world.id}` } : { label: 'New world' },
-    { label: state.script?.title ?? 'New episode' },
-    { label: `Run ${id.slice(0, 8)}` },
+    state.world ? { label: state.world.title, href: `/runs?world=${encodeURIComponent(state.world.id)}` } : { label: 'New world' },
+    { label: run.episode ? `Episode ${run.episode}${state.script?.title && view !== 'done' ? ` · ${state.script.title}` : ''}` : (state.script?.title ?? 'New episode') },
+    { label: run.run_no ? `Run #${run.run_no}` : `Run ${id.slice(0, 8)}` },
   ];
   const title = view === 'done' ? (state.script?.title ?? TITLES.done) : TITLES[view];
 
@@ -315,7 +315,7 @@ export default function RunView() {
           </section>
         )}
 
-        {view === 'script' && state.script && <ScriptReview runId={id} script={state.script} issues={state.continuityIssues ?? []} maxAttempts={detail.qc.maxAttempts} onDone={refresh} />}
+        {view === 'script' && state.script && <ScriptReview runId={id} script={state.script} issues={state.continuityIssues ?? []} canonNotes={state.canonNotes} maxAttempts={detail.qc.maxAttempts} onDone={refresh} />}
 
         {view === 'frames' && state.shots && vs && <FrameReview runId={id} shots={state.shots} script={state.script} videoSettings={vs} onDone={refresh} />}
 

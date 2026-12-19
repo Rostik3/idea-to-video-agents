@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { api, type Script } from '@/lib/api';
+import { api, type CanonNote, type Script } from '@/lib/api';
 import { RESOLUTIONS, useVideoSettings } from '@/lib/video';
-import { two } from '@/lib/format';
+import { sceneTimes, two } from '@/lib/format';
 import { Button, money } from '@/components/ui';
 
 const MAX_LINE = 220;
@@ -14,12 +14,15 @@ export function ScriptReview({
   runId,
   script,
   issues,
+  canonNotes = [],
   maxAttempts,
   onDone,
 }: {
   runId: string;
   script: Script;
   issues: Issue[];
+  /** Continuity problems the writers already fixed: shown in green, nothing to do. */
+  canonNotes?: CanonNote[];
   /** The world's QC tries, for the "if QC regenerates" bound. */
   maxAttempts?: number;
   onDone: () => void;
@@ -32,6 +35,8 @@ export function ScriptReview({
   const [error, setError] = useState<string | null>(null);
   const video = useVideoSettings(maxAttempts);
   const changed = JSON.stringify(draft) !== JSON.stringify(script);
+  // Scene lengths follow the clip length picked in Generation.
+  const times = sceneTimes(draft.scenes, video.settings?.durationSec || 0);
 
   const send = async (body: object) => {
     setBusy(true);
@@ -63,6 +68,8 @@ export function ScriptReview({
         {draft.scenes.map((s, si) => {
           const editingHere = editing?.scene === si;
           const notes = issues.filter((i) => i.sceneId === s.sceneId);
+          const fixed = canonNotes.filter((n) => n.sceneId === s.sceneId);
+          const secs = times[si]?.durationSec;
           return (
             <article key={s.sceneId} className={`flex flex-col gap-3 rounded-[18px] border bg-panel p-4.5 ${editingHere ? 'border-accent' : 'border-line'}`}>
               <div className="flex items-center gap-3">
@@ -70,6 +77,7 @@ export function ScriptReview({
                 <div className="flex min-w-0 flex-col">
                   <h2 className="text-[15px] font-semibold">{s.location}</h2>
                   <span className="text-xs text-muted">
+                    {secs ? <span className="tabular-nums">{secs} s · </span> : null}
                     {s.characters.length ? s.characters.join(', ') : 'No characters'}
                     {s.dialogue.length === 0 && ' · no dialogue'}
                   </span>
@@ -138,6 +146,15 @@ export function ScriptReview({
                   </div>
                 ),
               )}
+              {fixed.map((n) => (
+                <div key={n.problem} className="flex items-start gap-2 text-[13px] leading-snug text-soft">
+                  <span className="shrink-0 rounded-md bg-lime-wash px-1.5 py-0.5 text-[11px] font-bold text-accent">CANON</span>
+                  <span>
+                    {n.fix}
+                    <span className="text-muted"> Fixed by the writers before you saw it: {n.problem}</span>
+                  </span>
+                </div>
+              ))}
               {notes.map((n) => (
                 <div key={n.problem} className="flex items-start gap-2 text-[13px] leading-snug text-soft">
                   <span className="shrink-0 rounded-md bg-caution-wash px-1.5 py-0.5 text-[11px] font-bold text-caution">CONTINUITY</span>

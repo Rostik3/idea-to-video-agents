@@ -55,20 +55,42 @@ export const PlanSchema = z.object({
 });
 export type Plan = z.infer<typeof PlanSchema>;
 
+const sceneFields = {
+  sceneId: z.string(),
+  location: z.string(),
+  characters: z.array(z.string()),
+  action: z.string().describe('Visual description of what happens, 1-3 sentences'),
+  dialogue: z.array(z.object({ character: z.string(), line: z.string() })),
+};
+
+/** A script as stored and as the producer may edit it. `durationSec` is missing on scripts written before it existed. */
 export const ScriptSchema = z.object({
+  title: z.string(),
+  logline: z.string(),
+  scenes: z.array(z.object({ ...sceneFields, durationSec: z.number().optional() })),
+});
+export type Script = z.infer<typeof ScriptSchema>;
+
+/** What the screenwriter must return: every scene says how long it plays. */
+export const WriterScriptSchema = z.object({
   title: z.string(),
   logline: z.string(),
   scenes: z.array(
     z.object({
-      sceneId: z.string(),
-      location: z.string(),
-      characters: z.array(z.string()),
-      action: z.string().describe('Visual description of what happens, 1-3 sentences'),
-      dialogue: z.array(z.object({ character: z.string(), line: z.string() })),
+      ...sceneFields,
+      durationSec: z.number().int().describe('Whole seconds this scene plays within the clip; all scenes together add up to the clip length'),
     }),
   ),
 });
-export type Script = z.infer<typeof ScriptSchema>;
+
+/** A continuity problem the room found in an earlier draft and fixed before the producer saw the script. */
+export interface CanonNote {
+  sceneId: string;
+  /** What the later draft did, e.g. "Afternoon changed to dusk: the lantern only wakes after sunset". */
+  fix: string;
+  /** What the continuity supervisor flagged. */
+  problem: string;
+}
 
 export const ContinuitySchema = z.object({
   consistent: z.boolean(),

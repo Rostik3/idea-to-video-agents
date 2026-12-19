@@ -55,6 +55,7 @@ export class RunsService implements OnApplicationBootstrap {
 
   /** Self-recovery after a crash/deploy: runs that were mid-flight resume from their last checkpoint. */
   async onApplicationBootstrap() {
+    void this.backfillTitles();
     const stuck = await this.db.query<{ id: string }>(`SELECT id FROM runs WHERE status = 'running'`);
     for (const { id } of stuck) {
       logger.info({ runId: id }, 'resuming interrupted run from checkpoint');
@@ -72,11 +73,11 @@ export class RunsService implements OnApplicationBootstrap {
     const video = defaultVideoSettings();
     assertVideoSettings(video);
     const world = worldId ? await this.worlds.require(worldId, ownerId) : null;
-    const run = await this.db.one<{ id: string }>(`INSERT INTO runs (idea, world_id, owner_id) VALUES ($1, $2, $3) RETURNING id`, [
-      idea,
-      world?.id ?? null,
-      ownerId,
-    ]);
+    const run = await this.db.one<{ id: string }>(
+      `INSERT INTO runs (idea, world_id, owner_id, run_no)
+       VALUES ($1, $2, $3, (SELECT COALESCE(MAX(run_no), 0) + 1 FROM runs WHERE owner_id = $3)) RETURNING id`,
+      [idea, world?.id ?? null, ownerId],
+    );
     const storyWorld = world && { id: world.id, title: world.title, premise: world.premise, style: world.style };
     void this.execute(run!.id, initialState(run!.id, idea, video, storyWorld));
     return { id: run!.id, world: world?.id ?? null };
@@ -205,6 +206,7 @@ export class RunsService implements OnApplicationBootstrap {
       await this.agents.graph.invoke(input, startCfg);
       if (signal.aborted) return;
       const snapshot = await this.agents.graph.getState(cfg);
+      await this.saveTitle(runId, snapshot.values?.script?.title);
       if (snapshot.next.length > 0) {
         const pending = snapshot.tasks.flatMap((t) => t.interrupts.map((i) => i.value));
         await this.setStatus(runId, 'awaiting_approval');
@@ -233,27 +235,60 @@ export class RunsService implements OnApplicationBootstrap {
     }
   }
 
+  /** A completed run becomes the next episode of its world; numbering at completion leaves no gaps for abandoned runs. */
   private setStatus(runId: string, status: string, extra: { error?: string | null; final_video?: string | null } = {}) {
     return this.db.query(
       `UPDATE runs SET status = $2, error = COALESCE($3, CASE WHEN $2 = 'running' THEN NULL ELSE error END),
-         final_video = COALESCE($4, final_video), updated_at = now() WHERE id = $1`,
+         final_video = COALESCE($4, final_video), updated_at = now(),
+         episode = CASE WHEN $2 = 'completed' AND episode IS NULL AND world_id IS NOT NULL
+           THEN (SELECT COALESCE(MAX(x.episode), 0) + 1 FROM runs x WHERE x.world_id = runs.world_id) ELSE episode END
+       WHERE id = $1`,
       [runId, status, extra.error ?? null, extra.final_video ?? null],
     );
   }
 
-  list(ownerId: string) {
+  private async saveTitle(runId: string, title: unknown) {
+    if (typeof title === 'string' && title.trim()) await this.db.query(`UPDATE runs SET title = $2 WHERE id = $1 AND title IS DISTINCT FROM $2`, [runId, title.trim()]);
+  }
+
+  /** Runs from before titles were stored: read the script title from their checkpoint once. */
+  private async backfillTitles() {
+    const rows = await this.db.query<{ id: string }>(`SELECT id FROM runs WHERE title IS NULL AND status NOT IN ('rejected') ORDER BY created_at DESC LIMIT 500`);
+    for (const { id } of rows) {
+      const snapshot = await this.agents.graph.getState({ configurable: { thread_id: id } }).catch(() => null);
+      await this.saveTitle(id, snapshot?.values?.script?.title);
+    }
+  }
+
+  /**
+   * The user's runs, newest first. `episode` is the stored number for a finished episode, otherwise the number it
+   * will get if it finishes next (two runs of a world in flight at once show the same upcoming number).
+   */
+  list(ownerId: string, opts: { world?: string; limit?: number } = {}) {
+    const limit = Math.min(Math.max(Math.trunc(Number(opts.limit) || 50), 1), 500);
     return this.db.query(
       `SELECT r.id, r.idea, r.intent, r.status, r.current_node, r.final_video, r.cost_usd::float, r.tokens_in, r.tokens_out, r.created_at,
-              r.world_id, w.title AS world_title
-       FROM runs r LEFT JOIN worlds w ON w.id = r.world_id WHERE r.owner_id = $1 ORDER BY r.created_at DESC LIMIT 50`,
-      [ownerId],
+              r.updated_at, r.world_id, w.title AS world_title, r.run_no, r.title,
+              COALESCE(r.episode, CASE WHEN r.world_id IS NOT NULL
+                THEN (SELECT COALESCE(MAX(x.episode), 0) + 1 FROM runs x WHERE x.world_id = r.world_id) END) AS episode,
+              r.episode IS NOT NULL AS episode_final
+       FROM runs r LEFT JOIN worlds w ON w.id = r.world_id
+       WHERE r.owner_id = $1 AND ($2::text IS NULL OR r.world_id = $2)
+       ORDER BY r.created_at DESC LIMIT $3`,
+      [ownerId, opts.world || null, limit],
     );
   }
 
   /** A run of this user; someone else's run is a 404, the same as a missing one. */
   async owned(runId: string, ownerId: string) {
     if (!UUID.test(runId)) throw new NotFoundException();
-    const run = await this.db.one(`SELECT *, cost_usd::float AS cost_usd FROM runs WHERE id = $1 AND owner_id = $2`, [runId, ownerId]);
+    const run = await this.db.one(
+      `SELECT r.*, r.cost_usd::float AS cost_usd, r.episode IS NOT NULL AS episode_final,
+              COALESCE(r.episode, CASE WHEN r.world_id IS NOT NULL
+                THEN (SELECT COALESCE(MAX(x.episode), 0) + 1 FROM runs x WHERE x.world_id = r.world_id) END) AS episode
+       FROM runs r WHERE r.id = $1 AND r.owner_id = $2`,
+      [runId, ownerId],
+    );
     if (!run) throw new NotFoundException();
     return run;
   }
@@ -275,6 +310,7 @@ export class RunsService implements OnApplicationBootstrap {
         plan: v.plan,
         script: v.script,
         continuityIssues: v.continuityIssues,
+        canonNotes: v.canonNotes ?? [],
         rewrites: v.rewrites,
         characterSheet: v.characterSheet,
         voiceSheet: v.voiceSheet,

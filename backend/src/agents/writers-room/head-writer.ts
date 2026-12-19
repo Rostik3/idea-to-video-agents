@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { defineTool } from '../../llm/llm.service.js';
 import type { AgentDeps } from '../deps.js';
 import { worldOf, type RoomTurn, type State, type Update } from '../state.js';
-import type { ContinuityIssue } from '../schemas.js';
+import type { CanonNote, ContinuityIssue } from '../schemas.js';
 import { asData, checkScript, DATA_RULE } from '../guardrails.js';
 import { continuityAgent, dialogueEditorAgent, researcherAgent, writerAgent, type RoomContext } from './subagents.js';
 
@@ -40,6 +40,8 @@ export const writersRoomNode = (d: AgentDeps) => async (state: State): Promise<U
   };
   const transcript: RoomTurn[] = [];
   let issues: ContinuityIssue[] = state.continuityIssues;
+  /** Every issue any review raised; the ones the final review no longer reports were fixed by a later draft. */
+  const raised: ContinuityIssue[] = [...state.continuityIssues];
   let drafts = 0;
   let reviewedLatest = false;
   let submitted = false;
@@ -85,6 +87,7 @@ export const writersRoomNode = (d: AgentDeps) => async (state: State): Promise<U
         if (!ctx.draft) throw new Error('There is no draft to review yet.');
         await say('head_writer', 'continuity', 'Please review the current draft');
         issues = await continuityAgent(d, ctx);
+        raised.push(...issues);
         reviewedLatest = true;
         await say('continuity', 'head_writer', issues.length ? `${issues.length} issue(s) found` : 'Consistent with canon', issues);
         return { consistent: issues.length === 0, issues };
@@ -148,8 +151,23 @@ export const writersRoomNode = (d: AgentDeps) => async (state: State): Promise<U
     script: ctx.draft,
     research: ctx.research.join('\n\n'),
     continuityIssues: issues,
+    canonNotes: canonNotes(state.canonNotes ?? [], raised, issues, ctx.draft),
     rewrites: drafts,
     humanFeedback: null,
     writersRoom: [...state.writersRoom, ...transcript],
   };
 };
+
+/**
+ * Problems an earlier review raised that the final review no longer reports, so a later draft fixed them.
+ * A scene the final review still flags gets no "fixed" note: its open issue is what the producer needs to see.
+ * Notes from an earlier round (before a send-back) are kept while their scene still exists.
+ */
+export function canonNotes(previous: CanonNote[], raised: ContinuityIssue[], open: ContinuityIssue[], draft: { scenes: { sceneId: string }[] }): CanonNote[] {
+  const scenes = new Set(draft.scenes.map((s) => s.sceneId));
+  const stillOpen = new Set(open.map((i) => i.sceneId));
+  const notes = new Map<string, CanonNote>();
+  for (const n of previous) notes.set(`${n.sceneId}|${n.problem}`, n);
+  for (const i of raised) notes.set(`${i.sceneId}|${i.problem}`, { sceneId: i.sceneId, fix: i.suggestedFix, problem: i.problem });
+  return [...notes.values()].filter((n) => scenes.has(n.sceneId) && !stillOpen.has(n.sceneId)).slice(0, 12);
+}

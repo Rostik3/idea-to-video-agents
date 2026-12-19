@@ -64,9 +64,15 @@ export class WorldsService {
 
   /** The user's own worlds. */
   async list(ownerId: string) {
+    // episodes = finished episodes; last_* = the newest one; worlds with recent activity come first.
     const rows = await this.db.query<World & { episodes: number }>(
-      `SELECT w.*, count(r.id)::int AS episodes FROM worlds w LEFT JOIN runs r ON r.world_id = w.id
-       WHERE w.owner_id = $1 GROUP BY w.id ORDER BY w.created_at DESC`,
+      `SELECT w.*, count(r.id) FILTER (WHERE r.status = 'completed')::int AS episodes,
+              count(r.id)::int AS runs,
+              (SELECT title FROM runs x WHERE x.world_id = w.id AND x.status = 'completed' ORDER BY x.episode DESC NULLS LAST LIMIT 1) AS last_title,
+              max(r.updated_at) FILTER (WHERE r.status = 'completed') AS last_episode_at,
+              GREATEST(w.created_at, max(r.created_at)) AS active_at
+       FROM worlds w LEFT JOIN runs r ON r.world_id = w.id
+       WHERE w.owner_id = $1 GROUP BY w.id ORDER BY active_at DESC`,
       [ownerId],
     );
     return rows.map((w) => ({ ...w, qc: qcOf(w) }));

@@ -8,7 +8,7 @@ import { Logo } from '@/components/ui';
 import { signOut, useMe } from '@/components/auth';
 
 const NAV = [
-  { href: '/studio', label: 'Home', match: ['/studio', '/runs'] },
+  { href: '/studio', label: 'Home', match: ['/studio', '/runs', '/stories'] },
   { href: '/clips', label: 'Clips', match: ['/clips'] },
   { href: '/characters', label: 'Characters', match: ['/characters'] },
   { href: '/knowledge', label: 'Knowledge', match: ['/knowledge'] },

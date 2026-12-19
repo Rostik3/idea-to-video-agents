@@ -51,7 +51,13 @@ export interface World {
   title: string;
   premise: string;
   style: string;
+  /** Finished episodes. */
   episodes: number;
+  /** All runs in the world, finished or not. */
+  runs: number;
+  last_title: string | null;
+  last_episode_at: string | null;
+  active_at: string;
   created_at: string;
   qc: QcSettings;
   /** Raw per-world values; null = the server default. */
@@ -72,6 +78,14 @@ export interface RunSummary {
   tokens_in: number;
   tokens_out: number;
   created_at: string;
+  updated_at: string;
+  /** The user's own run counter ("Run #12"). */
+  run_no: number | null;
+  /** The episode number: final once the run completed, otherwise the number it gets if it finishes next. */
+  episode: number | null;
+  episode_final: boolean;
+  /** The script's title, once there is one. */
+  title: string | null;
 }
 
 export interface RunEvent {
@@ -87,7 +101,15 @@ export interface RunEvent {
 export interface Script {
   title: string;
   logline: string;
-  scenes: { sceneId: string; location: string; characters: string[]; action: string; dialogue: { character: string; line: string }[] }[];
+  scenes: {
+    sceneId: string;
+    location: string;
+    characters: string[];
+    action: string;
+    dialogue: { character: string; line: string }[];
+    /** Seconds the screenwriter gave the scene; missing on older scripts. */
+    durationSec?: number;
+  }[];
 }
 
 export interface Shot {
@@ -134,6 +156,8 @@ export interface RunDetail {
     plan?: { logline: string; theme: string; acts: { act: number; goal: string; scenes: { sceneId: string; location: string; beat: string }[] }[] };
     script?: Script | null;
     continuityIssues?: { sceneId: string; problem: string; suggestedFix: string }[];
+    /** Continuity problems the writers fixed before the script reached you. */
+    canonNotes?: CanonNote[];
     rewrites?: number;
     characterSheet?: Record<string, string>;
     voiceSheet?: Record<string, string>;
@@ -145,4 +169,20 @@ export interface RunDetail {
     videoSettings?: { model: string; aspectRatio: string; resolution: string; durationSec: number; audio: boolean; firstFrames: boolean };
   };
   events: RunEvent[];
+}
+
+export interface CanonNote {
+  sceneId: string;
+  fix: string;
+  problem: string;
+}
+
+/** What POST /runs/:id/export returns: files to download. */
+export interface ExportResult {
+  video: { url: string; filename: string };
+  subtitles: { url: string; filename: string } | null;
+  width: number;
+  height: number;
+  durationSec: number;
+  noDialogue: boolean;
 }

@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { API, api, type Script, type Shot } from '@/lib/api';
 import type { VideoSettings } from '@/lib/video';
-import { aspect, timecode } from '@/lib/format';
+import { aspect, sceneTimes, timecode } from '@/lib/format';
+import { ExportDialog } from './export-dialog';
 import { Arrow, Chip, ErrorCard, Skeleton } from '@/components/ui';
 
 interface Clip {
@@ -12,6 +13,7 @@ interface Clip {
   shot_id: string;
   url: string;
   subtitles_url: string | null;
+  subtitle: string;
   qc_status: string;
   qc_score: number | null;
   duration_sec: number;
@@ -39,6 +41,7 @@ export function ClipResult({
   const [clips, setClips] = useState<Clip[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [current, setCurrent] = useState(0);
+  const [exporting, setExporting] = useState(false);
 
   const load = () => {
     setFailed(false);
@@ -86,12 +89,19 @@ export function ClipResult({
     scored.length ? (scored.reduce((n, s) => n + s.qc![k], 0) / scored.length).toFixed(1) : '—';
   const flagged = shots.filter((s) => s.status === 'needs_review').length;
   const audioOk = !videoSettings?.audio ? null : !scored.some((s) => s.qc!.issues.some((x) => /audio/i.test(x)));
+  // One clip usually plays every scene: place them in it by the script's scene lengths. Several clips: one row each.
+  const total = clips.reduce((n, c) => n + Number(c.duration_sec), 0);
   let t = 0;
-  const scenes = shots.map((s) => {
-    const at = t;
-    t += s.durationSec;
-    return { at, label: script?.scenes.find((x) => x.sceneId === s.sceneId)?.location ?? s.camera, shotId: s.shotId };
-  });
+  const scenes =
+    script && script.scenes.length > 1 && clips.length === 1
+      ? sceneTimes(script.scenes, Math.round(total)).map((x, i) => ({ at: x.start, label: script.scenes[i].location, key: script.scenes[i].sceneId }))
+      : shots.map((s) => {
+          const at = t;
+          t += s.durationSec;
+          return { at, label: script?.scenes.find((x) => x.sceneId === s.sceneId)?.location ?? s.camera, key: s.shotId };
+        });
+  const sampleLine =
+    shots.flatMap((s) => s.dialogue ?? []).find((d) => d.line.trim())?.line ?? (clips.find((c) => c.subtitle?.trim())?.subtitle.trim() || null);
 
   return (
     <div className="flex flex-wrap items-start gap-8">
@@ -177,7 +187,7 @@ export function ClipResult({
           </h2>
           <ol className="flex flex-col">
             {scenes.map((s, i) => (
-              <li key={s.shotId} className={`grid grid-cols-[52px_minmax(0,1fr)] gap-2.5 py-2 ${i < scenes.length - 1 ? 'border-b border-raised' : ''}`}>
+              <li key={s.key} className={`grid grid-cols-[52px_minmax(0,1fr)] gap-2.5 py-2 ${i < scenes.length - 1 ? 'border-b border-raised' : ''}`}>
                 <span className="font-mono text-xs text-muted">{timecode(s.at)}</span>
                 <span>{s.label}</span>
               </li>
@@ -186,21 +196,26 @@ export function ClipResult({
         </section>
 
         <div className="flex flex-wrap gap-2">
-          <a href={`${API}${clip.url}`} download className="flex items-center gap-2 rounded-xl bg-fg px-4 py-3 font-bold text-on-accent hover:bg-soft">
+          <button type="button" onClick={() => setExporting(true)} className="flex items-center gap-2 rounded-xl bg-fg px-4 py-3 font-bold text-on-accent hover:bg-soft">
             <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
               <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
             </svg>
-            Download
-          </a>
-          {clip.subtitles_url && (
-            <a href={`${API}${clip.subtitles_url}`} download className="rounded-xl bg-raised px-4 py-3 font-semibold hover:text-accent">
-              Subtitles (.vtt)
-            </a>
-          )}
+            Export
+          </button>
           <Link href={`/clips?select=${clips.map((c) => c.id).join(',')}`} className="rounded-xl bg-raised px-4 py-3 font-semibold hover:text-accent">
             Add to stitch
           </Link>
         </div>
+
+        <ExportDialog
+          open={exporting}
+          onClose={() => setExporting(false)}
+          runId={runId}
+          title={script?.title ?? 'episode'}
+          sampleLine={sampleLine}
+          posterUrl={shots[0]?.frame?.url ?? clip.url}
+          aspectRatio={videoSettings?.aspectRatio}
+        />
 
         {worldId && (
           <section className="flex flex-wrap items-center justify-between gap-4 rounded-[18px] border border-lime-line bg-lime-wash p-4.5">

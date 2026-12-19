@@ -1,7 +1,7 @@
 import type { AgentDeps } from '../deps.js';
 import { worldOf, type Shot, type State, type StoryWorld, type Update } from '../state.js';
 import { StoryboardSchema, VoicesSchema } from '../schemas.js';
-import { WORDS_PER_SECOND, wordCount } from '../audio.js';
+import { sceneTimes, WORDS_PER_SECOND, wordCount } from '../audio.js';
 import { asData } from '../guardrails.js';
 import { planClips, videoModel } from '../../media/video-models.js';
 
@@ -37,7 +37,12 @@ export const storyboardNode = (d: AgentDeps) => async (state: State): Promise<Up
       `"${world.style}". Refer to characters by name; their look is appended automatically. ` +
       `Give each shot the script's dialogue lines that happen in it, verbatim or trimmed - at most ${WORDS_PER_SECOND} words per second ` +
       `of shot (this ${clips[0]}s shot fits ~${Math.floor(clips[0] * WORDS_PER_SECOND)} words), so they can be spoken naturally - and describe its ambient sound.`,
-    content: asData('script', script),
+    content: [
+      asData('script', script),
+      `Scene timing in the clip: ${sceneTimes(script.scenes, clips.reduce((x, y) => x + y, 0))
+        .map((t, i) => `${script.scenes[i].sceneId} ${t.start}-${t.start + t.durationSec}s`)
+        .join(', ')}.`,
+    ].join('\n\n'),
     schema: StoryboardSchema,
   });
 

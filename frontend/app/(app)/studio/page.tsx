@@ -5,8 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { API, api, type RunSummary, type World } from '@/lib/api';
 import { loadPrefs, savePrefs, videoOptions, type ModelOption } from '@/lib/video';
-import { ago, NODE_LABELS, two } from '@/lib/format';
-import { Arrow, Badge, Button, ErrorCard, PageTitle, Skeleton, money } from '@/components/ui';
+import { Arrow, Button, PageTitle, Skeleton } from '@/components/ui';
+import { RunsTable } from '@/components/runs-table';
+import { StoryCard } from '@/components/story-card';
 
 const NEW = '';
 const SAMPLE_WORLD = 'lantern-keepers';
@@ -19,17 +20,6 @@ interface Clip {
   url: string;
   created_at: string;
 }
-
-const STATUS_STEP: Record<string, string> = { completed: 'In library', rejected: 'Guardrail' };
-
-/** A paused run stops after the node before its gate, so keyframes means the frame review is waiting. */
-const atFrameGate = (r: RunSummary) => r.current_node === 'keyframes' || r.current_node === 'frame_review';
-const atShotGate = (r: RunSummary) => r.current_node === 'qc' || r.current_node === 'shot_review';
-const gateOf = (r: RunSummary) => (atFrameGate(r) ? 'frames' : atShotGate(r) ? 'shots' : 'script');
-const stepOf = (r: RunSummary) =>
-  r.status === 'awaiting_approval'
-    ? { frames: 'Frame review', shots: 'Shot review', script: 'Script review' }[gateOf(r)]
-    : (STATUS_STEP[r.status] ?? NODE_LABELS[r.current_node ?? ''] ?? '—');
 
 export default function Home() {
   const router = useRouter();
@@ -110,11 +100,6 @@ export default function Home() {
     }
   };
 
-  const resume = async (id: string) => {
-    await api(`/runs/${id}/retry`, { method: 'POST' }).catch(() => {});
-    router.push(`/runs/${id}`);
-  };
-
   const editIdea = (r: RunSummary) => {
     setIdea(r.idea);
     setWorld(r.world_id ?? NEW);
@@ -132,7 +117,15 @@ export default function Home() {
 
   return (
     <main className="mx-auto flex max-w-[1280px] flex-col gap-9 px-7 pt-9 pb-16">
-      <PageTitle sub="Continue a story, or start a new one from an idea.">What happens next?</PageTitle>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <PageTitle sub="Continue a story, or start a new one from an idea.">What happens next?</PageTitle>
+        {worlds.length > 0 && (
+          <Link href="/stories" className="inline-flex items-center gap-2 rounded-xl border border-line px-3.5 py-2.5 font-semibold hover:border-line-strong">
+            All stories
+            <Arrow />
+          </Link>
+        )}
+      </div>
 
       {loadError && runs === null && (
         <section role="alert" className="flex flex-wrap items-center justify-between gap-4 rounded-[20px] border border-tally-line bg-[#2a0e16] px-5.5 py-5">
@@ -172,64 +165,9 @@ export default function Home() {
 
       {runs && worlds.length > 0 && (
         <section aria-label="Continue a story" className="grid grid-cols-[repeat(auto-fit,minmax(min(360px,100%),1fr))] gap-3.5">
-          {worlds.slice(0, 3).map((w) => {
-            const last = lastRunOf(w.id);
-            const poster = posterOf(w.id);
-            const names = cast[w.id] ?? [];
-            const live = last && (last.status === 'running' || last.status === 'awaiting_approval');
-            const failed = last?.status === 'failed';
-            return (
-              <article key={w.id} className="flex gap-4 rounded-[20px] border border-line bg-panel p-3.5">
-                <div className="relative aspect-[9/16] w-24 shrink-0 overflow-hidden rounded-xl bg-[#22301c]">
-                  {poster ? (
-                    <video src={`${API}${poster.url}#t=0.5`} muted playsInline preload="metadata" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" />
-                  ) : (
-                    <span className="absolute inset-0 grid place-items-center text-[10px] text-muted uppercase">EP {two(w.episodes)}</span>
-                  )}
-                </div>
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <span className="text-xs text-muted">What happens next in</span>
-                  <h2 className="font-display text-[22px] font-bold tracking-[-0.02em]">{w.title}</h2>
-                  <span className={`text-[13px] ${failed ? 'text-tally-soft' : 'text-soft'}`}>
-                    {w.episodes} {w.episodes === 1 ? 'episode' : 'episodes'}
-                    {last &&
-                      (failed
-                        ? ` · last run stopped at ${NODE_LABELS[last.current_node ?? ''] ?? 'a step'}`
-                        : live
-                          ? ` · a run is ${last.status === 'running' ? 'in progress' : 'waiting for you'}`
-                          : ` · last: ${ago(last.created_at)}`)}
-                  </span>
-                  {names.length > 0 && (
-                    <div className="mt-0.5 flex flex-wrap gap-1.5">
-                      {names.slice(0, 2).map((n) => (
-                        <span key={n} className="rounded-md bg-raised px-2 py-0.5 text-xs">
-                          {n}
-                        </span>
-                      ))}
-                      {names.length > 2 && <span className="rounded-md bg-raised px-2 py-0.5 text-xs text-muted">+{names.length - 2}</span>}
-                    </div>
-                  )}
-                  <div className="mt-auto pt-1">
-                    {live ? (
-                      <Link href={`/runs/${last.id}`} className="inline-flex items-center gap-2 rounded-xl bg-raised px-3.5 py-2.5 font-semibold hover:text-accent">
-                        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-accent" />
-                        View run
-                      </Link>
-                    ) : failed ? (
-                      <button type="button" onClick={() => resume(last.id)} className="rounded-xl bg-raised px-3.5 py-2.5 font-semibold hover:text-accent">
-                        Resume from checkpoint
-                      </button>
-                    ) : (
-                      <button type="button" onClick={() => pickWorld(w.id)} className="inline-flex items-center gap-2 rounded-xl bg-accent px-3.5 py-2.5 font-bold text-on-accent hover:brightness-110">
-                        Write episode {w.episodes + 1}
-                        <Arrow />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+          {worlds.slice(0, 3).map((w) => (
+            <StoryCard key={w.id} world={w} last={lastRunOf(w.id)} posterUrl={posterOf(w.id)?.url} cast={cast[w.id] ?? []} onWrite={pickWorld} />
+          ))}
         </section>
       )}
 
@@ -358,58 +296,15 @@ export default function Home() {
 
       {runs && runs.length > 0 && (
         <section aria-labelledby="runs-h" className="flex flex-col gap-3.5">
-          <h2 id="runs-h" className="font-display text-[22px] font-bold tracking-[-0.02em]">
-            Recent runs
-          </h2>
-          <div className="overflow-x-auto rounded-[18px] border border-line bg-panel">
-            <table className="w-full min-w-[860px] border-separate border-spacing-0 [&_td]:border-b [&_td]:border-raised [&_td]:px-4 [&_td]:py-3.5 [&_th]:border-b [&_th]:border-raised [&_th]:px-4 [&_th]:py-3.5 [&_th]:text-left [&_tr:last-child>*]:border-b-0">
-              <thead>
-                <tr className="text-xs text-muted [&>th]:font-medium">
-                  <th scope="col" className="w-[30%]">
-                    Story · idea
-                  </th>
-                  <th scope="col" className="w-[15%]">
-                    Status
-                  </th>
-                  <th scope="col" className="w-[15%]">
-                    Step
-                  </th>
-                  <th scope="col" className="w-[13%]">
-                    Started
-                  </th>
-                  <th scope="col" className="w-[10%] !text-right">
-                    Cost
-                  </th>
-                  <th scope="col" className="w-[17%] !text-right">
-                    <span className="sr-only">Action</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {runs.slice(0, 10).map((r) => (
-                  <tr key={r.id}>
-                    <th scope="row" className="font-medium">
-                      <div className="flex max-w-[360px] flex-col gap-0.5">
-                        <span>{r.world_title ?? (r.status === 'running' ? 'New world · being created' : 'New world')}</span>
-                        <span className="truncate text-xs text-muted" title={r.idea}>
-                          {r.idea}
-                        </span>
-                      </div>
-                    </th>
-                    <td>
-                      <Badge>{r.status}</Badge>
-                    </td>
-                    <td className="text-soft">{stepOf(r)}</td>
-                    <td className="text-muted">{ago(r.created_at)}</td>
-                    <td className="text-right tabular-nums">{money(Number(r.cost_usd))}</td>
-                    <td className="text-right">
-                      <RunAction run={r} onResume={resume} onEdit={editIdea} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="flex items-end justify-between gap-4">
+            <h2 id="runs-h" className="font-display text-[22px] font-bold tracking-[-0.02em]">
+              Recent runs
+            </h2>
+            <Link href="/runs" className="text-[13px] font-semibold text-soft hover:text-accent">
+              All runs
+            </Link>
           </div>
+          <RunsTable runs={runs.slice(0, 10)} onEdit={editIdea} />
         </section>
       )}
 
@@ -422,34 +317,5 @@ export default function Home() {
         </section>
       )}
     </main>
-  );
-}
-
-function RunAction({ run, onResume, onEdit }: { run: RunSummary; onResume: (id: string) => void; onEdit: (r: RunSummary) => void }) {
-  const link = 'text-[13px] text-fg hover:text-accent';
-  if (run.status === 'awaiting_approval') {
-    const gate = { frames: 'Review frames', shots: 'Review shots', script: 'Review script' }[gateOf(run)];
-    return (
-      <Link href={`/runs/${run.id}`} className="rounded-[9px] bg-accent px-3 py-[7px] text-[13px] font-bold text-on-accent hover:brightness-110">
-        {gate}
-      </Link>
-    );
-  }
-  if (run.status === 'failed' || run.status === 'cancelled')
-    return (
-      <button type="button" onClick={() => onResume(run.id)} className={link}>
-        Resume
-      </button>
-    );
-  if (run.status === 'rejected')
-    return (
-      <button type="button" onClick={() => onEdit(run)} className={link}>
-        Edit idea
-      </button>
-    );
-  return (
-    <Link href={`/runs/${run.id}`} className={link}>
-      {run.status === 'completed' ? 'Open clip' : 'View'}
-    </Link>
   );
 }

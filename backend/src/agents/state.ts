@@ -1,5 +1,5 @@
 import { Annotation } from '@langchain/langgraph';
-import type { ContinuityIssue, Plan, Script } from './schemas.js';
+import type { CanonNote, ContinuityIssue, Plan, Script } from './schemas.js';
 import { defaultVideoSettings, type VideoSettings } from '../media/video-models.js';
 
 export type ShotStatus = 'pending' | 'generated' | 'regenerate' | 'approved' | 'needs_review' | 'failed';
@@ -83,6 +83,8 @@ export const EpisodeState = Annotation.Root({
   research: Annotation<string>,
   script: Annotation<Script | null>,
   continuityIssues: Annotation<ContinuityIssue[]>,
+  /** Continuity problems fixed between drafts, shown in green on the script review. Missing on older runs. */
+  canonNotes: Annotation<CanonNote[]>,
   rewrites: Annotation<number>,
   writersRoom: Annotation<RoomTurn[]>,
   humanFeedback: Annotation<string | null>,
@@ -112,6 +114,7 @@ export const initialState = (runId: string, idea: string, videoSettings: VideoSe
   research: '',
   script: null,
   continuityIssues: [],
+  canonNotes: [],
   rewrites: 0,
   writersRoom: [],
   humanFeedback: null,
