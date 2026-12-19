@@ -7,7 +7,7 @@ import { Badge, Card, PageTitle } from '@/components/ui';
 interface Insights {
   intents: { intent: string; runs: number; reviewed: number; unchanged_rate: number | null; avg_cost: number; automated: boolean }[];
   clusters: { size: number; dominantIntent: string; examples: string[] }[];
-  policy: { minReviewedRuns: number; minUnchangedRate: number };
+  policy: { enabled: boolean; minReviewedRuns: number; minUnchangedRate: number };
 }
 
 export default function InsightsPage() {
@@ -20,6 +20,15 @@ export default function InsightsPage() {
       <PageTitle sub="What people ask the agents for, and which kinds of request are approved automatically.">Insights</PageTitle>
     <div className="space-y-5">
       <Card title="Request intents & automation">
+        {!data.policy.enabled && (
+          <p className="mb-3 rounded-xl bg-raised px-3.5 py-2.5 text-sm text-soft">
+            Auto-approval is off in{' '}
+            <a href="/settings" className="font-semibold text-fg underline">
+              Settings
+            </a>
+            : every script waits for your review.
+          </p>
+        )}
         <p className="mb-3 text-sm text-muted">
           An intent is automated (human review is skipped) once at least {data.policy.minReviewedRuns} reviewed scripts were approved without edits at a
           rate of at least {data.policy.minUnchangedRate * 100}%.

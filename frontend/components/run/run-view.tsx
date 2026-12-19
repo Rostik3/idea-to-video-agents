@@ -15,7 +15,7 @@ import { FrameReview } from './frame-review';
 import { VideoQC, shotRow } from './video-qc';
 import { ClipResult } from './clip-result';
 
-type View = 'writing' | 'frames-drawing' | 'script' | 'frames' | 'video' | 'done' | 'rejected' | 'failed';
+type View = 'writing' | 'frames-drawing' | 'script' | 'frames' | 'video' | 'done' | 'rejected' | 'failed' | 'cancelled';
 
 const AFTER_SCRIPT = ['storyboard', 'keyframes'];
 const VIDEO_NODES = ['video', 'qc', 'library', 'memory_writer'];
@@ -24,6 +24,7 @@ function viewOf(d: RunDetail): View {
   const { run, next, state } = d;
   if (run.status === 'rejected') return 'rejected';
   if (run.status === 'failed') return 'failed';
+  if (run.status === 'cancelled') return 'cancelled';
   if (run.status === 'completed') return 'done';
   if (run.status === 'awaiting_approval') return next[0] === 'frame_review' ? 'frames' : 'script';
   if (VIDEO_NODES.includes(run.current_node ?? '') || state.shots?.some((s) => s.status !== 'pending' || s.path)) return 'video';
@@ -40,6 +41,7 @@ const TITLES: Record<View, string> = {
   done: 'Your clip',
   rejected: 'Idea not accepted',
   failed: 'Run stopped',
+  cancelled: 'Run cancelled',
 };
 
 export default function RunView() {
@@ -48,7 +50,9 @@ export default function RunView() {
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [loadError, setLoadError] = useState(false);
   const [quote, setQuote] = useState<Quote | null>(null);
-  const [resuming, setResuming] = useState(false);
+  const [busy, setBusy] = useState<'retry' | 'cancel' | 'review-script' | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
   const refresh = useCallback(
     () =>
@@ -137,12 +141,45 @@ export default function RunView() {
   const { run, state } = detail;
   const live = run.status === 'running';
   const allEvents = events.length ? events : detail.events;
-  const resume = async () => {
-    setResuming(true);
-    await api(`/runs/${id}/retry`, { method: 'POST' }).catch(() => {});
+  const act = async (path: 'retry' | 'cancel' | 'review-script', failure: string) => {
+    setBusy(path);
+    setActionError(null);
+    try {
+      await api(`/runs/${id}/${path}`, { method: 'POST' });
+    } catch (err) {
+      const reason = (err as Error).message.match(/"message":"([^"]+)"/)?.[1];
+      setActionError(reason ? `${failure} ${reason}` : failure);
+    }
     await refresh();
-    setResuming(false);
+    setBusy(null);
+    setConfirmCancel(false);
   };
+  const resume = () => act('retry', "Couldn't resume the run.");
+  const resuming = busy === 'retry';
+  const cancellable = run.status === 'running' || run.status === 'awaiting_approval';
+  const cancelActions = cancellable && (
+    <div className="flex items-center gap-2">
+      {confirmCancel ? (
+        <>
+          <span className="text-[13px] text-soft">Stop this run?</span>
+          <Button variant="ghost" onClick={() => setConfirmCancel(false)} disabled={busy === 'cancel'} className="px-3.5 py-2.5">
+            Keep going
+          </Button>
+          <Button variant="danger" onClick={() => void act('cancel', "Couldn't cancel the run.")} disabled={busy === 'cancel'} className="px-3.5 py-2.5">
+            {busy === 'cancel' ? 'Cancelling…' : 'Yes, cancel'}
+          </Button>
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setConfirmCancel(true)}
+          className="rounded-xl border border-line px-3.5 py-2.5 font-semibold text-fg hover:border-line-strong"
+        >
+          Cancel run
+        </button>
+      )}
+    </div>
+  );
 
   const crumbs = [
     state.world ? { label: state.world.title, href: `/knowledge?world=${state.world.id}` } : { label: 'New world' },
@@ -153,12 +190,17 @@ export default function RunView() {
 
   return (
     <>
-      <RunHeader crumbs={crumbs} title={title} startedAt={run.created_at} endedAt={run.updated_at} live={live} costUsd={Number(run.cost_usd)}>
+      <RunHeader crumbs={crumbs} title={title} startedAt={run.created_at} endedAt={run.updated_at} live={live} costUsd={Number(run.cost_usd)} actions={cancelActions}>
         <Pipeline nodes={detail.nodes} events={allEvents} failedAt={view === 'failed' ? run.current_node : view === 'rejected' ? 'guardrail' : null} />
       </RunHeader>
 
       <main className="flex flex-col gap-5 px-7 pt-6 pb-12">
-        {state.autoApproved && view !== 'rejected' && (
+        {actionError && (
+          <div role="alert" className="rounded-xl bg-tally-wash px-4 py-3 text-sm text-[#ffc2cd]">
+            {actionError}
+          </div>
+        )}
+        {state.autoApproved && view !== 'rejected' && view !== 'cancelled' && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-lime-line bg-lime-wash px-4.5 py-4">
             <div className="flex items-start gap-3">
               <span aria-hidden="true" className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-[10px] bg-accent">
@@ -173,10 +215,44 @@ export default function RunView() {
                 </span>
               </div>
             </div>
-            <Link href="/insights" className="rounded-[10px] bg-lime-deep px-3.5 py-2.5 font-semibold text-[#e6f5b8]">
-              See Insights
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              {detail.canReviewScript && (
+                <button
+                  type="button"
+                  onClick={() => void act('review-script', "Couldn't reopen the script.")}
+                  disabled={busy === 'review-script'}
+                  className="rounded-[10px] bg-accent px-3.5 py-2.5 font-bold text-on-accent hover:brightness-110 disabled:opacity-60"
+                >
+                  {busy === 'review-script' ? 'Pausing…' : 'Pause and review script'}
+                </button>
+              )}
+              <Link href="/settings" className="rounded-[10px] bg-lime-deep px-3.5 py-2.5 font-semibold text-[#e6f5b8]">
+                Auto-approve settings
+              </Link>
+            </div>
           </div>
+        )}
+
+        {view === 'cancelled' && (
+          <section role="status" className="flex max-w-[720px] flex-col gap-3.5 rounded-3xl border border-line bg-panel p-7">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Chip tone="queued">Cancelled</Chip>
+              <span className="text-[13px] text-muted">at {NODE_LABELS[run.current_node ?? '']?.toLowerCase() ?? 'an early step'}</span>
+            </div>
+            <h2 className="font-display text-3xl font-extrabold tracking-[-0.03em]">You stopped this run.</h2>
+            <p className="leading-relaxed text-soft">
+              Everything finished before you cancelled is saved, so resuming picks up from there. Shots that hadn&apos;t started weren&apos;t paid for.
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button onClick={resume} disabled={resuming} className="px-4.5 py-3">
+                {resuming ? 'Resuming…' : 'Resume run'}
+              </Button>
+              <Link href="/studio" className="rounded-xl bg-raised px-4.5 py-3 font-semibold">
+                Back to Home
+              </Link>
+              <span className="text-[13px] text-muted tabular-nums">Spent: {money(Number(run.cost_usd))}</span>
+            </div>
+          </section>
         )}
 
         {view === 'rejected' && (

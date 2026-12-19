@@ -9,7 +9,7 @@ import { KnowledgeService } from '../knowledge/knowledge.service.js';
 import { MemoryService } from '../memory/memory.service.js';
 import { RunsService } from '../runs/runs.service.js';
 import { WorldsService } from '../worlds/worlds.service.js';
-import type { User } from '../auth/auth.js';
+import { AllowApiToken, type User } from '../auth/auth.js';
 
 const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] });
 
@@ -17,6 +17,7 @@ const json = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON
  * MCP server (Streamable HTTP, stateless) exposing the shared Knowledge Base and the pipeline,
  * so people's own AI clients (Claude Desktop, Claude Code, IDEs) and other teams' agents use the same KB.
  */
+@AllowApiToken()
 @Controller('mcp')
 export class McpController {
   constructor(

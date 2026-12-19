@@ -42,8 +42,12 @@ export class InsightsService {
 
   async shouldAutoApprove(runId: string, intent: string) {
     if (intent === 'other') return false;
-    const run = await this.db.one<{ owner_id: string | null }>(`SELECT owner_id FROM runs WHERE id::text = $1`, [runId]);
-    if (!run?.owner_id) return false;
+    // Not when the producer turned auto-approval off in Settings, or asked to review this run ("Pause and review").
+    const run = await this.db.one<{ owner_id: string | null; review_script: boolean; auto_approve: boolean | null }>(
+      `SELECT r.owner_id, r.review_script, s.auto_approve FROM runs r LEFT JOIN user_settings s ON s.owner_id = r.owner_id WHERE r.id::text = $1`,
+      [runId],
+    );
+    if (!run?.owner_id || run.review_script || run.auto_approve === false) return false;
     const stat = (await this.intentStats(run.owner_id)).find((s) => s.intent === intent);
     return !!stat && stat.reviewed >= AUTO_APPROVE_MIN_RUNS && (stat.unchanged_rate ?? 0) >= AUTO_APPROVE_MIN_RATE;
   }
@@ -65,10 +69,12 @@ export class InsightsService {
       else clusters.push({ centroid: vec, members: [row] });
     }
     const stats = await this.intentStats(ownerId);
+    const setting = await this.db.one<{ auto_approve: boolean }>(`SELECT auto_approve FROM user_settings WHERE owner_id = $1`, [ownerId]);
+    const enabled = setting?.auto_approve ?? true;
     return {
       intents: stats.map((s) => ({
         ...s,
-        automated: s.intent !== 'other' && s.reviewed >= AUTO_APPROVE_MIN_RUNS && (s.unchanged_rate ?? 0) >= AUTO_APPROVE_MIN_RATE,
+        automated: enabled && s.intent !== 'other' && s.reviewed >= AUTO_APPROVE_MIN_RUNS && (s.unchanged_rate ?? 0) >= AUTO_APPROVE_MIN_RATE,
       })),
       clusters: clusters
         .filter((c) => c.members.length > 1)
@@ -79,7 +85,7 @@ export class InsightsService {
           return { size: c.members.length, dominantIntent, examples: c.members.slice(0, 4).map((m) => m.text) };
         })
         .sort((a, b) => b.size - a.size),
-      policy: { minReviewedRuns: AUTO_APPROVE_MIN_RUNS, minUnchangedRate: AUTO_APPROVE_MIN_RATE },
+      policy: { enabled, minReviewedRuns: AUTO_APPROVE_MIN_RUNS, minUnchangedRate: AUTO_APPROVE_MIN_RATE },
     };
   }
 }

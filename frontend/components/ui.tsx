@@ -44,6 +44,7 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   approved: { label: 'Approved', tone: 'ok' },
   failed: { label: 'Failed', tone: 'bad' },
   rejected: { label: 'Not accepted', tone: 'bad' },
+  cancelled: { label: 'Cancelled', tone: 'queued' },
   regenerate: { label: 'Regenerating', tone: 'running' },
   needs_review: { label: 'Needs review', tone: 'review' },
   ready: { label: 'Ready', tone: 'ok' },

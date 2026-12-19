@@ -60,7 +60,9 @@ const FAQ = [
 const MCP_CONFIG = `{
   "mcpServers": {
     "imastudio": {
-      "url": "${API}/mcp"
+      "type": "http",
+      "url": "${API}/mcp",
+      "headers": { "Authorization": "Bearer ima_…" }
     }
   }
 }`;
@@ -471,7 +473,7 @@ export default function Landing() {
         </div>
         <div className="overflow-hidden rounded-[20px] border border-line bg-screen font-mono text-[13px] leading-[1.7]">
           <div className="flex items-center justify-between border-b border-raised px-4 py-2.5 text-xs text-muted">
-            <span>claude_desktop_config.json</span>
+            <span>.mcp.json · token from Settings</span>
             <CopyButton text={MCP_CONFIG} />
           </div>
           <pre className="overflow-x-auto px-4 py-4.5 whitespace-pre text-[#d4dad0]">{MCP_CONFIG}</pre>

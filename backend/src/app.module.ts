@@ -9,11 +9,12 @@ import { RunsModule } from './runs/runs.module.js';
 import { McpModule } from './mcp/mcp.module.js';
 import { EvalsModule } from './evals/evals.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { SettingsModule } from './settings/settings.module.js';
 import { AccessModule } from './access/access.module.js';
 import { HealthController } from './health.controller.js';
 
 @Module({
-  imports: [DbModule, LlmModule, EventsModule, KnowledgeModule, MemoryModule, InsightsModule, RunsModule, McpModule, EvalsModule, AccessModule, AuthModule],
+  imports: [DbModule, LlmModule, EventsModule, KnowledgeModule, MemoryModule, InsightsModule, RunsModule, McpModule, EvalsModule, AccessModule, AuthModule, SettingsModule],
   controllers: [HealthController],
 })
 export class AppModule {}

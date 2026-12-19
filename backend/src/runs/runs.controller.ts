@@ -37,6 +37,18 @@ export class RunsController {
     return this.runs.retry(user.id, id);
   }
 
+  /** Stops a working run or one waiting for review; Resume (retry) continues it later. */
+  @Post(':id/cancel')
+  cancel(@CurrentUser() user: User, @Param('id') id: string) {
+    return this.runs.cancel(user.id, id);
+  }
+
+  /** "Pause and review": reopen the script gate on a run Insights approved automatically. */
+  @Post(':id/review-script')
+  reviewScript(@CurrentUser() user: User, @Param('id') id: string) {
+    return this.runs.reviewScript(user.id, id);
+  }
+
   /** Live progress: replays history, then streams new events. EventSource sends the token as ?access_token=. */
   @Sse(':id/events')
   async stream(@CurrentUser() user: User, @Param('id') id: string): Promise<Observable<MessageEvent>> {

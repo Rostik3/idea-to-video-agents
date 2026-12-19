@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { Command } from '@langchain/langgraph';
 import { DbService } from '../db/db.service.js';
 import { AgentsService } from '../agents/agents.service.js';
@@ -11,6 +11,7 @@ import { logger } from '../common/logger.js';
 import { config } from '../config.js';
 import { defaultVideoSettings, unsupportedSettings, videoModel, type VideoSettings } from '../media/video-models.js';
 import { WorldsService } from '../worlds/worlds.service.js';
+import { MediaQueueService } from '../media/media-queue.service.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -35,7 +36,11 @@ export class RunsService implements OnApplicationBootstrap {
     private readonly agents: AgentsService,
     private readonly events: RunEventsService,
     private readonly worlds: WorldsService,
+    private readonly media: MediaQueueService,
   ) {}
+
+  /** Runs executing in this process, so Cancel and Pause and review can stop them. */
+  private executing = new Map<string, { abort: AbortController; done: Promise<void> }>();
 
   /** Self-recovery after a crash/deploy: runs that were mid-flight resume from their last checkpoint. */
   async onApplicationBootstrap() {
@@ -86,18 +91,104 @@ export class RunsService implements OnApplicationBootstrap {
     return { ok: true };
   }
 
-  /** Manual retry of a failed run: continues from the last successful node's checkpoint. */
+  /** Resumes a failed or cancelled run from the last successful node's checkpoint. */
   async retry(ownerId: string, runId: string) {
-    await this.owned(runId, ownerId);
+    const run = await this.owned(runId, ownerId);
+    if (!['failed', 'cancelled'].includes(run.status)) throw new ConflictException('Only a failed or cancelled run can be resumed.');
+    if (this.executing.has(runId)) throw new ConflictException('This run is still stopping. Try again in a moment.');
     void this.execute(runId, null);
     return { ok: true };
   }
 
-  private async execute(runId: string, input: Parameters<AgentsService['graph']['invoke']>[0]) {
-    const cfg = { configurable: { thread_id: runId }, recursionLimit: 60 };
+  /**
+   * Stops a run that is working or waiting for review. Video shots still waiting in the queue are dropped
+   * (nothing is paid for them); a shot already rendering at the provider finishes there, since it's paid when it starts.
+   * Saved work stays: Resume continues from the last checkpoint.
+   */
+  async cancel(ownerId: string, runId: string) {
+    const run = await this.owned(runId, ownerId);
+    if (!['running', 'awaiting_approval'].includes(run.status)) throw new ConflictException('Only a running run or one waiting for review can be cancelled.');
+    await this.setStatus(runId, 'cancelled');
+    const dropped = await this.media.cancelRun(runId);
+    await this.stop(runId);
+    await this.events.emit({
+      runId,
+      node: 'run',
+      type: 'status',
+      message: `Run cancelled${dropped ? ` (${dropped} queued shot${dropped === 1 ? '' : 's'} dropped)` : ''}`,
+    });
+    return { ok: true };
+  }
+
+  /** Aborts this run's execution (if any) and waits until it has wound down. */
+  private async stop(runId: string) {
+    const current = this.executing.get(runId);
+    if (!current) return;
+    current.abort.abort();
+    await current.done;
+  }
+
+  /**
+   * "Pause and review": Insights approved this run's script, and the producer wants to see it after all.
+   * Possible until video starts (frames are cheap, video isn't). The run goes back to the script gate and
+   * waits there; the frames drawn so far are discarded and drawn again from the approved script.
+   */
+  async reviewScript(ownerId: string, runId: string) {
+    const run = await this.owned(runId, ownerId);
+    if (!['running', 'awaiting_approval'].includes(run.status)) throw new ConflictException('This run has already finished.');
+    if (!(await this.canReviewScript(runId))) throw new ConflictException('Video has already started, so the script can no longer be reviewed.');
+    const gate = await this.scriptGateCheckpoint(runId);
+    if (!gate) throw new ConflictException("This run's script can't be reopened.");
+
+    await this.db.query(`UPDATE runs SET review_script = true WHERE id = $1`, [runId]);
+    await this.stop(runId);
+    await this.events.emit({ runId, node: 'human_review', type: 'info', message: 'Paused: the producer is reviewing the script' });
+    // Replaying from the checkpoint just before the gate re-runs it; with review_script set it waits for the producer.
+    void this.execute(runId, null, gate);
+    return { ok: true };
+  }
+
+  /** True while an auto-approved script can still be reopened: Insights approved it and no video work has begun. */
+  private async canReviewScript(runId: string) {
+    const snapshot = await this.agents.graph.getState({ configurable: { thread_id: runId } });
+    if (!snapshot.values?.autoApproved) return false;
+    const video = await this.db.one(`SELECT 1 FROM run_events WHERE run_id = $1 AND node IN ('video', 'qc', 'library') LIMIT 1`, [runId]);
+    return !video;
+  }
+
+  /** The newest checkpoint whose next step is the script gate. */
+  private async scriptGateCheckpoint(runId: string) {
+    for await (const snapshot of this.agents.graph.getStateHistory({ configurable: { thread_id: runId } })) {
+      if (snapshot.next.includes('human_review')) return snapshot.config.configurable?.checkpoint_id as string | undefined;
+    }
+    return undefined;
+  }
+
+  private async execute(runId: string, input: Parameters<AgentsService['graph']['invoke']>[0], fromCheckpoint?: string) {
+    const abort = new AbortController();
+    let finish!: () => void;
+    this.executing.set(runId, { abort, done: new Promise<void>((r) => (finish = r)) });
+    const cfg = { configurable: { thread_id: runId }, recursionLimit: 60, signal: abort.signal };
+    const startCfg = fromCheckpoint ? { ...cfg, configurable: { ...cfg.configurable, checkpoint_id: fromCheckpoint } } : cfg;
+    try {
+      await this.run(runId, input, cfg, startCfg, abort.signal);
+    } finally {
+      this.executing.delete(runId);
+      finish();
+    }
+  }
+
+  private async run(
+    runId: string,
+    input: Parameters<AgentsService['graph']['invoke']>[0],
+    cfg: { configurable: { thread_id: string }; recursionLimit: number; signal: AbortSignal },
+    startCfg: typeof cfg,
+    signal: AbortSignal,
+  ) {
     await this.setStatus(runId, 'running');
     try {
-      await this.agents.graph.invoke(input, cfg);
+      await this.agents.graph.invoke(input, startCfg);
+      if (signal.aborted) return;
       const snapshot = await this.agents.graph.getState(cfg);
       if (snapshot.next.length > 0) {
         const pending = snapshot.tasks.flatMap((t) => t.interrupts.map((i) => i.value));
@@ -115,6 +206,8 @@ export class RunsService implements OnApplicationBootstrap {
       }
       await this.events.emit({ runId, node: 'run', type: 'status', message: values.rejected ? 'Run rejected by guardrail' : 'Episode complete' });
     } catch (err) {
+      // Stopped on purpose (Cancel, or Pause and review restarting it): whoever stopped it set the status.
+      if (signal.aborted) return;
       await this.setStatus(runId, 'failed', { error: (err as Error).message });
       await this.events.emit({ runId, node: 'run', type: 'status', message: `Run failed: ${(err as Error).message}` });
     }
@@ -151,6 +244,7 @@ export class RunsService implements OnApplicationBootstrap {
     const v = snapshot.values ?? {};
     return {
       run,
+      canReviewScript: ['running', 'awaiting_approval'].includes(run.status) && (await this.canReviewScript(runId)),
       nodes: NODE_ORDER,
       next: snapshot.next,
       state: {

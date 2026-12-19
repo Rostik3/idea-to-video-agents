@@ -106,6 +106,9 @@ function AccountMenu({ email }: { email: string }) {
       {open && (
         <div role="menu" className="absolute top-11 right-0 z-20 flex w-64 flex-col gap-1 rounded-2xl border border-line bg-panel p-2 shadow-xl">
           <span className="truncate px-3 py-2 text-[13px] text-muted">{email}</span>
+          <Link href="/settings" role="menuitem" onClick={() => setOpen(false)} className="rounded-xl px-3 py-2 font-semibold hover:bg-raised">
+            Settings
+          </Link>
           <button type="button" role="menuitem" onClick={() => void signOut()} className="rounded-xl px-3 py-2 text-left font-semibold hover:bg-raised">
             Sign out
           </button>

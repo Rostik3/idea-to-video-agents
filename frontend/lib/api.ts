@@ -98,6 +98,8 @@ export interface Shot {
 
 export interface RunDetail {
   run: RunSummary & { error: string | null; updated_at: string };
+  /** Insights approved the script and video hasn't started: "Pause and review" can reopen it. */
+  canReviewScript: boolean;
   nodes: string[];
   next: string[];
   state: {
