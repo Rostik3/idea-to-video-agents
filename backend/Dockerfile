@@ -24,5 +24,5 @@ ENV NODE_ENV=production \
   MEDIA_DIR=/data/media
 EXPOSE 3001
 
-# Migrations run as Railway's pre-deploy command (railway.json); docker-compose runs them itself.
+# Migrations run as Railway's pre-deploy command (dashboard setting, see DEPLOY.md); docker-compose runs them itself.
 CMD ["node", "dist/main.js"]

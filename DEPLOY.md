@@ -24,8 +24,9 @@ Railway and Vercel projects to exist.
   - The bundled `ffmpeg-static` Linux build has no `drawtext`, so burned-in subtitles would fail there. The image
     sets `FFMPEG_PATH=/usr/bin/ffmpeg`.
   - Verified in the image: all 4 subtitle styles with Cyrillic, cards, probe, QC key frame.
-- `backend/railway.json`: Dockerfile build, migrations as the pre-deploy command, `/health` healthcheck, exactly 1
-  replica, restart on failure.
+- Railway settings live in the dashboard (C1), not in a file. Railway deprecated `railway.json` (Config as Code),
+  and new services can't opt in. Its replacement, `.railway/railway.ts`, is optional; it would only be worth it to
+  recreate environments from code.
 - **One replica only.** Live progress (SSE), Cancel and resuming runs after a restart live in the memory of one
   process. The video worker runs inside the API process.
 - Redis connects with `family: 0`, which Railway's IPv6 private network needs.
@@ -98,43 +99,64 @@ local Docker container.
 **Redis:** New → Database → Redis. Nothing to configure.
 
 **neo4j:**
-1. Create it with New → Docker Image → `neo4j:5`. Rename the service to `neo4j`.
+1. Create it with New → Docker Image: type `neo4j:5` and press Enter. Clicking a suggestion opens Docker Hub
+   instead. Rename the service to `neo4j`.
 2. Add a volume mounted at `/data`.
 3. Variables:
    ```
-   NEO4J_PASSWORD=<long random password>
-   NEO4J_AUTH=neo4j/${{NEO4J_PASSWORD}}
+   DB_PASSWORD=<long random password, letters and digits, 24+ characters>
+   NEO4J_AUTH=neo4j/${{DB_PASSWORD}}
+   NEO4J_server_default__listen__address=::
    NEO4J_server_memory_heap_max__size=512m
    NEO4J_server_memory_pagecache_size=256m
+   NEO4J_db_tx__log_preallocate=false
+   NEO4J_db_tx__log_rotation_size=16M
    ```
-4. No public domain.
+   - The image turns **every** `NEO4J_*` variable into a config setting and refuses to start on unknown ones. The
+     password variable therefore must not start with `NEO4J_`.
+   - `listen__address=::` is needed because the private network is IPv6. Neo4j listens on IPv4 only by default.
+   - The transaction-log settings matter because Neo4j otherwise preallocates about 256 MB of logs per database, which fills
+     a 500 MB volume (`No space left on device`).
+   - The password from `NEO4J_AUTH` only applies on the first successful start. To change it, wipe the volume.
+4. No public domain. Check the logs for `Bolt enabled on ...` and `Started.`. A green status alone doesn't mean the
+   database is up.
 
 **api:**
 1. New → GitHub Repo → this repository. Rename the service to `api`.
 2. Settings:
-   - Root Directory `backend`.
-   - Config file path `/backend/railway.json`. This picks up the Dockerfile, pre-deploy migrations, healthcheck and
-     the 1-replica setting.
+   - Source: Root Directory `backend`. Leave the Config-as-code file path empty.
+   - Build: builder Dockerfile (found as `backend/Dockerfile`), Watch Paths `/backend/**`.
+   - Deploy:
+     - Pre-deploy Command `node dist/scripts/migrate.js`.
+     - Custom Start Command empty (the Dockerfile's `node dist/main.js`).
+     - Healthcheck Path `/health`, timeout 120.
+     - Replicas **1**.
+     - Restart Policy On Failure, 5 retries.
 3. Add a volume mounted at `/data`. Media goes to `/data/media`, which is already the image's `MEDIA_DIR`.
 4. Variables (production values from B2):
    ```
+   PORT=3001
    ANTHROPIC_API_KEY=...
    HIGGSFIELD_API_KEY=KEY_ID:KEY_SECRET
    DATABASE_URL=<prod Supabase session pooler, port 5432>
    SUPABASE_URL=https://<prod-ref>.supabase.co
-   SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
    SUPABASE_SECRET_KEY=sb_secret_...
    ADMIN_EMAIL=<your admin email>
    APP_URL=https://ima-labs.com
    PUBLIC_BASE_URL=https://api.ima-labs.com
    HIGGSFIELD_WEBHOOK_SECRET=whsec_...        # step C5; leave unset until then (polling still works)
    REDIS_URL=${{Redis.REDIS_URL}}
-   NEO4J_URL=bolt://neo4j.railway.internal:7687
+   NEO4J_URL=bolt://${{neo4j.RAILWAY_PRIVATE_DOMAIN}}:7687
    NEO4J_USER=neo4j
-   NEO4J_PASSWORD=${{neo4j.NEO4J_PASSWORD}}
+   NEO4J_PASSWORD=${{neo4j.DB_PASSWORD}}
+   QC_MAX_ATTEMPTS=1                          # optional: same as local; default is 2
    ```
-   Leave out `VIDEO_PROVIDER` (defaults to `higgsfield`), `MEDIA_DIR`, `PORT` and `NODE_ENV` (set by the image or
-   by Railway). Add `LLM_*`, `VIDEO_*` or `QC_*` only to override the defaults.
+   - Leave out `MEDIA_DIR`, because the image's `/data/media` is the volume. A local `./media` would write past the
+     volume, and files would vanish on every deploy.
+   - Leave out `OTEL_EXPORTER_OTLP_ENDPOINT`, `NODE_ENV` and `VIDEO_PROVIDER` (defaults to `higgsfield`).
+   - `SUPABASE_PUBLISHABLE_KEY` is read only by the frontend.
+   - Add `LLM_*`, `VIDEO_*` or `QC_*` only to override the defaults.
+   - The API exits on boot if Neo4j is unreachable, so get neo4j to `Started.` first.
 5. Networking → Custom Domain `api.ima-labs.com`, target port 3001. Railway shows a CNAME record (and a TXT for
    verification): add them at your registrar. If the DNS is on Cloudflare, use **DNS only** (grey cloud), because
    the proxy buffers the live progress stream.
@@ -176,7 +198,10 @@ Check: the world pages show their posters, the old clips play, and the joins ope
    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
    ```
 3. Domains:
-   - Add `ima-labs.com` and `www.ima-labs.com`, with www redirecting to the apex.
+   - Add `ima-labs.com` and `www.ima-labs.com`. Make the **apex the primary** domain and redirect www to it (308).
+     Vercel may suggest the reverse. If the site is served on www, magic links fall back to the Site URL root
+     (`/?code=...`, no session), because only `https://ima-labs.com/**` is an allowed redirect. CORS would also
+     block API calls from the www origin.
    - Add the A record or CNAME Vercel shows at your registrar.
    - On Cloudflare, DNS only.
 4. The Hobby plan is for non-commercial use. Move to Pro before charging users.
