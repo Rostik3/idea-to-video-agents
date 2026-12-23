@@ -1,8 +1,8 @@
-import { existsSync } from 'node:fs';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { mkdir, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { config } from '../config.js';
+import { onDisk } from '../common/media-path.js';
 import { DbService } from '../db/db.service.js';
 import { FfmpegService } from '../media/ffmpeg.service.js';
 import { HiggsfieldClient } from '../media/higgsfield.client.js';
@@ -140,7 +140,7 @@ export class CharactersService {
     for (const r of await this.rows(world)) {
       if (r.status !== 'ready' || !r.reference_id) continue;
       if (!isMock() && r.reference_id.startsWith('mock-')) continue; // trained in mock mode - not a real Soul ID
-      const portraits = (r.portraits ?? []).map((p) => p.path).filter((p) => p && existsSync(p));
+      const portraits = (r.portraits ?? []).map((p) => onDisk(p.path)).filter((p): p is string => !!p);
       for (const key of [r.name, ...r.aliases]) refs.set(key.toLowerCase(), { name: r.name, referenceId: r.reference_id, portraits });
     }
     return refs;

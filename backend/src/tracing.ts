@@ -4,21 +4,26 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { trace, SpanStatusCode, type Span } from '@opentelemetry/api';
 
-const sdk = new NodeSDK({
-  serviceName: 'imastudio-backend',
-  traceExporter: new OTLPTraceExporter({
-    url: `${process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? 'http://localhost:4318'}/v1/traces`,
-  }),
-  instrumentations: [
-    getNodeAutoInstrumentations({
-      '@opentelemetry/instrumentation-fs': { enabled: false },
-      '@opentelemetry/instrumentation-dns': { enabled: false },
-      '@opentelemetry/instrumentation-net': { enabled: false },
-    }),
-  ],
-});
+// Traces go to a local Jaeger in development. In production they're off unless an OTLP endpoint is configured.
+const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:4318');
 
-if (process.env.OTEL_SDK_DISABLED !== 'true') sdk.start();
+const sdk =
+  endpoint && process.env.OTEL_SDK_DISABLED !== 'true'
+    ? new NodeSDK({
+        serviceName: 'imastudio-backend',
+        traceExporter: new OTLPTraceExporter({
+          url: `${endpoint}/v1/traces`,
+        }),
+        instrumentations: [
+          getNodeAutoInstrumentations({
+            '@opentelemetry/instrumentation-fs': { enabled: false },
+            '@opentelemetry/instrumentation-dns': { enabled: false },
+            '@opentelemetry/instrumentation-net': { enabled: false },
+          }),
+        ],
+      })
+    : null;
+sdk?.start();
 
 export const tracer = trace.getTracer('imastudio');
 
@@ -42,5 +47,5 @@ export async function withSpan<T>(
 }
 
 export async function shutdownTracing() {
-  await sdk.shutdown().catch(() => undefined);
+  await sdk?.shutdown().catch(() => undefined);
 }

@@ -11,12 +11,16 @@ import { shutdownTracing } from './tracing.js';
 
 // rawBody: the Higgsfield webhook signature is computed over the exact bytes received.
 const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
-app.enableCors();
+// Only the web app (and localhost while developing) may call the API from a browser.
+const devOrigin = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+app.enableCors({
+  origin: (origin, done) => done(null, !origin || config.corsOrigins.includes(origin) || (process.env.NODE_ENV !== 'production' && devOrigin.test(origin))),
+});
 const mediaDir = resolve(config.media.dir);
 mkdirSync(mediaDir, { recursive: true });
 app.useStaticAssets(mediaDir, { prefix: '/media' });
 await app.listen(config.port);
-logger.info(`imastudio API on http://localhost:${config.port} (MCP at /mcp, traces at http://localhost:16686)`);
+logger.info(`imastudio API listening on port ${config.port} (MCP at /mcp, media from ${mediaDir}, web app ${config.auth.appUrl})`);
 
 /**
  * Graceful shutdown on Ctrl+C (SIGINT) and on `node --watch` / Docker stops (SIGTERM): close every module

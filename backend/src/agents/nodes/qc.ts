@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { config } from '../../config.js';
+import { onDisk } from '../../common/media-path.js';
 import type { AgentDeps } from '../deps.js';
 import { worldOf, type IdentityCheck, type Shot, type State, type Update } from '../state.js';
 import { QcSchema, QcWithIdentitySchema } from '../schemas.js';
@@ -40,6 +41,8 @@ export const qcNode = (d: AgentDeps) => async (state: State): Promise<Update> =>
         return shot.attempts < qcSettings.maxAttempts ? { ...shot, status: 'regenerate' } : shot;
       }
       if (shot.status !== 'generated' || !shot.path) return shot;
+      // Re-rooted when the run was started on another machine; a truly missing file still fails loudly below.
+      const clipFile = onDisk(shot.path) ?? shot.path;
 
       // The face check covers the first character in the shot with a trained Soul ID and portraits on disk.
       const ref = shot.characters.map((c) => refs.get(c.toLowerCase())).find((r) => r && r.portraits.length);
@@ -47,7 +50,7 @@ export const qcNode = (d: AgentDeps) => async (state: State): Promise<Update> =>
       const checkIdentity = !!ref && portraits.length > 0;
 
       console.log(`[qc.ts] QC for ${shot.shotId} (attempt ${shot.attempts}): sending key frame to Claude vision${checkIdentity ? ` with ${ref!.name}'s Soul ID portraits` : ''}`);
-      const frame = await d.ffmpeg.keyFrame(shot.path, shot.durationSec);
+      const frame = await d.ffmpeg.keyFrame(clipFile, shot.durationSec);
       const frameBlock = { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data: frame.toString('base64') } };
       const system =
         'You are the QC reviewer for generated animation shots. Score the frame against the shot prompt and character sheet. ' +
@@ -70,7 +73,7 @@ export const qcNode = (d: AgentDeps) => async (state: State): Promise<Update> =>
 
       // Vision QC can't hear: just check that a clip which should have sound has an audio track at all.
       const audioIssues: string[] = [];
-      if (state.videoSettings.audio && !(await d.ffmpeg.probe(shot.path)).audio) {
+      if (state.videoSettings.audio && !(await d.ffmpeg.probe(clipFile)).audio) {
         console.log(`[qc.ts] ${shot.shotId}: audio was requested but the clip has no audio track`);
         audioIssues.push('Audio was requested but the clip has no audio track');
       }

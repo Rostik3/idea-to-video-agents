@@ -10,7 +10,9 @@
     "migrate": "npm run build && node --env-file-if-exists=../.env dist/scripts/migrate.js",
     "seed": "npm run build && node --env-file-if-exists=../.env dist/scripts/seed.js",
     "eval": "npm run build && node --env-file-if-exists=../.env dist/scripts/eval.js",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "graph": "npm run build && node --env-file-if-exists=../.env dist/scripts/graph.js",
+    "media": "npm run build && node --env-file-if-exists=../.env dist/scripts/media.js"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

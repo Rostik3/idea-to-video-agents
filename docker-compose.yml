@@ -44,12 +44,14 @@ services:
       REDIS_URL: redis://redis:6379
       NEO4J_URL: bolt://neo4j:7687
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    # Railway runs migrations as a pre-deploy step; locally the container does it on start.
+    command: ["sh", "-c", "node dist/scripts/migrate.js && node dist/main.js"]
     ports: ["3001:3001"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }
       neo4j: { condition: service_started }
-    volumes: [media:/app/media]
+    volumes: [media:/data/media]
 
   frontend:
     build: ./frontend

@@ -14,7 +14,13 @@ export const config = {
     user: env('NEO4J_USER', 'neo4j'),
     password: env('NEO4J_PASSWORD', 'storyforge'),
   },
-  otlpEndpoint: env('OTEL_EXPORTER_OTLP_ENDPOINT', 'http://localhost:4318'),
+  /**
+   * Browser origins allowed to call the API: APP_URL plus CORS_ORIGINS (comma-separated, e.g. a Vercel preview URL).
+   * Requests without an Origin header (MCP clients, curl, webhooks) aren't affected by CORS.
+   */
+  corsOrigins: [env('APP_URL', 'http://localhost:3000'), ...env('CORS_ORIGINS', '').split(',')]
+    .map((o) => o.trim().replace(/\/$/, ''))
+    .filter(Boolean),
   models: {
     primary: env('LLM_PRIMARY_MODEL', 'claude-opus-5-5'),
     fallback: env('LLM_FALLBACK_MODEL', 'claude-sonnet-5-5'),

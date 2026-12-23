@@ -8,6 +8,8 @@ const body = Geist({ variable: '--font-geist', subsets: ['latin'] });
 const mono = Geist_Mono({ variable: '--font-geist-mono', subsets: ['latin'], weight: ['400', '500'] });
 
 export const metadata: Metadata = {
+  // Absolute base for share previews (Open Graph images and links).
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'https://ima-labs.com'),
   title: 'imastudio',
   description: 'Turn a few sentences into a finished clip. Your world keeps its canon, and you approve every paid step.',
 };

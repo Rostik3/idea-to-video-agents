@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { config } from '../config.js';
+import { onDisk } from '../common/media-path.js';
 import { DbService } from '../db/db.service.js';
 import { FfmpegService, type ClipEncoding } from '../media/ffmpeg.service.js';
 
@@ -64,12 +65,13 @@ export class LibraryService {
   ) {
     const registered = [];
     for (const shot of shots) {
-      if (!shot.path || !existsSync(shot.path)) continue;
-      const encoding = await this.ffmpeg.probe(shot.path);
+      const file = onDisk(shot.path);
+      if (!file) continue;
+      const encoding = await this.ffmpeg.probe(file);
       // Captions for watching the clip on its own (switchable in the player); joins build their own track.
       if (shot.subtitle.trim()) {
         const end = new Date(encoding.durationSec * 1000).toISOString().slice(11, 23);
-        await writeFile(shot.path.replace(/\.mp4$/, '.vtt'), `WEBVTT\n\n00:00:00.000 --> ${end}\n${shot.subtitle.trim()}\n`);
+        await writeFile(file.replace(/\.mp4$/, '.vtt'), `WEBVTT\n\n00:00:00.000 --> ${end}\n${shot.subtitle.trim()}\n`);
       }
       const row = await this.db.one<{ id: number }>(
         `INSERT INTO clips (run_id, shot_id, attempt, file_path, url, subtitle, qc_status, qc_score, duration_sec, width, height, encoding, encoding_key, owner_id)
@@ -80,8 +82,8 @@ export class LibraryService {
           runId,
           shot.shotId,
           shot.attempts,
-          shot.path,
-          urlFor(shot.path),
+          file,
+          urlFor(file),
           shot.subtitle,
           shot.status,
           shot.qc?.score ?? null,
