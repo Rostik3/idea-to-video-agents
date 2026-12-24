@@ -9,6 +9,17 @@ import { Check, money } from '@/components/ui';
 type Mark = { kind: 'approved' } | { kind: 'redo'; note: string; open: boolean };
 
 /**
+ * Tallest a frame may be: the viewport minus the header and the frame's caption and buttons, so a whole card
+ * fits on screen (svh: the mobile browser bar doesn't count), but never smaller than a readable 240px.
+ */
+const FRAME_MAX_H = 'max(240px, 100svh - 300px)';
+/** Width of a card whose frame is exactly FRAME_MAX_H tall, for an aspect ratio like "9:16". */
+const cardMaxWidth = (ratio?: string) => {
+  const [w, h] = (ratio ?? '9:16').split(':').map(Number);
+  return `calc(${FRAME_MAX_H} * ${w > 0 && h > 0 ? +(w / h).toFixed(4) : 0.5625})`;
+};
+
+/**
  * Gate 2: every first frame is shown before any video is paid for. Approve frames one by one or all at once,
  * or send some back with a note that is added to that frame's prompt.
  */
@@ -42,6 +53,7 @@ export function FrameReview({
   const redo = Object.entries(marks).filter(([, m]) => m.kind === 'redo') as [string, Extract<Mark, { kind: 'redo' }>][];
   const approved = shots.filter((s) => marks[s.shotId]?.kind === 'approved').length;
   const regenCount = redo.length + failed.length;
+  const maxWidth = cardMaxWidth(videoSettings.aspectRatio);
 
   const send = async () => {
     setBusy(true);
@@ -72,7 +84,7 @@ export function FrameReview({
           const isFailed = s.frame?.status === 'failed' || !s.frame?.url;
           const ring = mark?.kind === 'approved' ? 'outline-2 outline-offset-2 outline-accent' : mark?.kind === 'redo' || isFailed ? 'outline-2 outline-offset-2 outline-caution' : 'border border-line';
           return (
-            <article key={s.shotId} className="flex flex-col gap-2.5">
+            <article key={s.shotId} className="flex w-full flex-col gap-2.5" style={{ maxWidth }}>
               <div className={`relative overflow-hidden rounded-[18px] bg-[#16231a] ${ring}`} style={{ aspectRatio: aspect(videoSettings.aspectRatio) }}>
                 {s.frame?.url ? (
                   <img src={`${API}${s.frame.url}`} alt={`First frame of shot ${i + 1}: ${location(s)}`} className="absolute inset-0 h-full w-full object-cover" />
