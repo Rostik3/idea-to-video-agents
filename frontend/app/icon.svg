@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Same mark as <Logo> in components/ui.tsx: lime rounded square, dark play-in-frame glyph at 54% -->
+  <rect width="32" height="32" rx="9.28" fill="#c6f432"/>
+  <g transform="translate(7.36 7.36) scale(0.72)">
+    <rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="#0a0b0c" stroke-width="2.7"/>
+    <path d="M10 9.2v5.6l4.8-2.8z" fill="#0a0b0c"/>
+  </g>
+</svg>

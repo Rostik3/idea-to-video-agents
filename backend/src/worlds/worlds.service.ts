@@ -128,7 +128,7 @@ export class WorldsService {
       const id = n === 1 ? base : `${base}-${n}`;
       const row = await this.db.one<World>(
         `INSERT INTO worlds (id, title, premise, style, source_run, owner_id)
-         VALUES ($1, $2, $3, $4, $5, (SELECT owner_id FROM runs WHERE id::text = $5))
+         VALUES ($1, $2, $3, $4, $5::uuid, (SELECT owner_id FROM runs WHERE id = $5::uuid))
          ON CONFLICT (id) DO NOTHING RETURNING *`,
         [id, w.title, w.premise, w.style, w.sourceRun ?? null],
       );
